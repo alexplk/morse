@@ -5,7 +5,7 @@
 #include "chart.h"
 #include "matrix.h"
 
-static const int SCREEN_W = 160, SCREEN_H = 80;
+static const int SCREEN_W = DISPLAY_W, SCREEN_H = DISPLAY_H;
 static const int CHAR_W = 6 * TERM_TEXT_SIZE, CHAR_H = 8 * TERM_TEXT_SIZE;
 static const int FOOTER_H = 8 * FOOTER_TEXT_SIZE + 2;
 static const int FOOTER_CHAR_W = 6 * FOOTER_TEXT_SIZE;
@@ -119,29 +119,22 @@ void termChartPrefix(const char *pattern) {
 
 void termRedraw() { dirty = true; }
 
-// How far a footer character advances. Tight narrows spaces and trims the
-// empty columns either side of i and l, which are only 3 wide in this font.
-static int footerAdvance(char c, bool tight) {
-  if (!tight) return FOOTER_CHAR_W;
-  if (c == ' ') return FOOTER_CHAR_W / 2;
-  return c == 'i' || c == 'l' ? FOOTER_CHAR_W - 2 * FOOTER_TEXT_SIZE : FOOTER_CHAR_W;
-}
-
-// Visible width, without the gap after the last character
-static int footerWidth(const char *text, bool tight) {
-  int w = 0;
-  for (; *text; text++) w += footerAdvance(*text, tight);
-  return w ? w - FOOTER_TEXT_SIZE : 0;
-}
-
 static void drawCursor(int x, int y) {
   canvas.fillRect(x, y, CURSOR_SIZE, CURSOR_SIZE, 0);
   for (int r = 0; r < 5; r++) {
     for (int c = 0; c < 5; c++) {
       uint32_t p = mxGet(r + 1, c + 1);
       if (!p) continue;
-      canvas.fillRect(x + c * CURSOR_BLOCK, y + r * CURSOR_BLOCK, CURSOR_BLOCK, CURSOR_BLOCK,
-                      col(p >> 16, p >> 8, p));
+      int bx = x + c * CURSOR_BLOCK, by = y + r * CURSOR_BLOCK;
+#if DISPLAY_MONO
+      // No shades: a block's size shows its brightness, and any lit block is
+      // at least 2px so dim blinks stay visible
+      int level = min(255, (int)(p >> 16 & 255) + (int)(p >> 8 & 255) + (int)(p & 255));
+      int size = max(2, (level * CURSOR_BLOCK + 127) / 255);
+      canvas.fillRect(bx, by, size, size, col(255, 255, 255));
+#else
+      canvas.fillRect(bx, by, CURSOR_BLOCK, CURSOR_BLOCK, col(p >> 16, p >> 8, p));
+#endif
     }
   }
 }
@@ -165,12 +158,20 @@ void termRefresh() {
 
   canvas.fillScreen(0);
   const uint16_t white = col(255, 255, 255);
+#if !DISPLAY_MONO
   const uint16_t red = col(255, 60, 60);
+#endif
   for (int r = 0; r < rows; r++) {
     for (int c = 0; c < COLS; c++) {
       const Cell &cell = cells[r][c];
       if (cell.c == ' ') continue;
-      canvas.drawChar(c * CHAR_W, r * CHAR_H, cell.c, cell.bad ? red : white, 0, TERM_TEXT_SIZE);
+#if DISPLAY_MONO
+      // Bad characters are inverted, as there's no red
+      uint16_t fg = cell.bad ? 0 : white, bg = cell.bad ? white : 0;
+#else
+      uint16_t fg = cell.bad ? red : white, bg = 0;
+#endif
+      canvas.drawChar(c * CHAR_W, r * CHAR_H, cell.c, fg, bg, TERM_TEXT_SIZE);
     }
   }
   drawCursor(cx, cy);
@@ -181,21 +182,13 @@ void termRefresh() {
   }
 
   if (footerShown()) {
-    // Too wide: tighten it, then drop leading words so the newest stay
-    const char *text = footer;
-    bool tight = footerWidth(text, false) > SCREEN_W - 2;
-    while (footerWidth(text, tight) > SCREEN_W - 2) {
-      const char *space = strchr(text, ' ');
-      if (!space) break;
-      text = space + 1;
-    }
-    int x = footerLeft ? 1 : SCREEN_W - footerWidth(text, tight) - 2;
+    // Too wide: keep the end in view and let the start run off the left edge
+    int w = (int)strlen(footer) * FOOTER_CHAR_W - FOOTER_TEXT_SIZE;  // without the last gap
+    int x = footerLeft && w <= SCREEN_W - 2 ? 1 : SCREEN_W - 2 - w;
     int y = SCREEN_H - 8 * FOOTER_TEXT_SIZE - 1;
     const uint16_t grey = col(140, 140, 140);
-    for (const char *p = text; *p; p++) {
-      int trim = tight && (*p == 'i' || *p == 'l') ? FOOTER_TEXT_SIZE : 0;
-      if (*p != ' ') canvas.drawChar(x - trim, y, *p, grey, grey, FOOTER_TEXT_SIZE);
-      x += footerAdvance(*p, tight);
+    for (const char *p = footer; *p; p++, x += FOOTER_CHAR_W) {
+      canvas.drawChar(x, y, *p, grey, grey, FOOTER_TEXT_SIZE);
     }
   }
 

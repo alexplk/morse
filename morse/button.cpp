@@ -1,27 +1,31 @@
 #include "button.h"
-#include "pins.h"
+#include "device.h"
 #include "constants.h"
 
 // PWM for the LED, on its own timer (channels 2-3) away from the buzzer
+#if HAS_KEY_LED
 static const uint8_t LED_CHANNEL = 2;
 static const uint8_t LED_RESOLUTION = 10;
+#endif
 
 static bool stable, lastRaw, pressed, released;
 static uint32_t changedAt, downAt, pressMs;
 
-bool buttonModuleHeld() { return digitalRead(BUTTON_PIN) == LOW; }
-bool buttonOnboardHeld() { return digitalRead(USER_BUTTON_PIN) == LOW; }
+bool buttonMainHeld() { return digitalRead(MAIN_KEY_PIN) == LOW; }
+bool buttonOnboardHeld() { return digitalRead(ONBOARD_KEY_PIN) == LOW; }
 
-// Either the module button or the onboard user button counts as the key
-static bool readKey() { return buttonModuleHeld() || buttonOnboardHeld(); }
+// Either the main key or the onboard button counts as the key
+static bool readKey() { return buttonMainHeld() || buttonOnboardHeld(); }
 
 void buttonBegin() {
-  // The module has its own pull-up; the internal one keeps the pin from
-  // floating to "pressed" when the module is unplugged
-  pinMode(BUTTON_PIN, INPUT_PULLUP);
-  pinMode(USER_BUTTON_PIN, INPUT_PULLUP);
-  ledcAttachChannel(BUTTON_LED_PIN, 5000, LED_RESOLUTION, LED_CHANNEL);
+  // The main key may have its own pull-up; the internal one keeps the pin from
+  // floating to "pressed" when the key is unplugged
+  pinMode(MAIN_KEY_PIN, INPUT_PULLUP);
+  pinMode(ONBOARD_KEY_PIN, INPUT_PULLUP);
+#if HAS_KEY_LED
+  ledcAttachChannel(KEY_LED_PIN, 5000, LED_RESOLUTION, LED_CHANNEL);
   buttonLed(0);
+#endif
   stable = lastRaw = readKey();
 }
 
@@ -59,6 +63,8 @@ uint32_t buttonHeldMs() {
 }
 
 void buttonLed(float level) {
+#if HAS_KEY_LED
   float power = powf(constrain(level, 0.0f, 1.0f), KEY_LED_GAMMA);
-  ledcWrite(BUTTON_LED_PIN, power * ((1 << LED_RESOLUTION) - 1));
+  ledcWrite(KEY_LED_PIN, power * ((1 << LED_RESOLUTION) - 1));
+#endif
 }

@@ -1,5 +1,8 @@
 #include "sound.h"
-#include "pins.h"
+#include "device.h"
+#include "constants.h"
+
+#if HAS_BUZZER
 
 static const uint8_t RESOLUTION = 12;  // duty in 0..4095, fine steps for quiet levels
 static const uint8_t CHANNEL = 0;      // own timer (channels 0-1), away from the button LED
@@ -17,9 +20,14 @@ void soundBegin() {
   ledcWrite(BUZZER_PIN, 0);
 }
 
-void soundOn(float volume, uint32_t hz) {
-  ledcChangeFrequency(BUZZER_PIN, hz, RESOLUTION);
-  ledcWrite(BUZZER_PIN, dutyFor(volume));
-}
+void soundOn(float volume) { ledcWrite(BUZZER_PIN, dutyFor(volume)); }
 
 void soundOff() { ledcWrite(BUZZER_PIN, 0); }
+
+#else
+
+void soundBegin() {}
+void soundOn(float) {}
+void soundOff() {}
+
+#endif

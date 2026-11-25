@@ -25,7 +25,27 @@ static const Option EXTRAS[] = {
   {"Off", "off", EXTRAS_OFF}, {"Mnemonics", "mnemonics", EXTRAS_MNEMONICS}, {"Stats", "stats", EXTRAS_STATS},
 };
 
-enum MainItem { MAIN_BACK, MAIN_CHART, MAIN_SPEED, MAIN_BEEPS, MAIN_LED, MAIN_EXTRAS, MAIN_CLEAR, MAIN_COUNT };
+enum MainItem { MAIN_BACK, MAIN_CHART, MAIN_SPEED, MAIN_BEEPS, MAIN_LED, MAIN_EXTRAS, MAIN_CLEAR };
+
+// The main menu, without items for parts this device doesn't have
+static const MainItem MAIN_ITEMS[] = {
+  MAIN_BACK, MAIN_CHART, MAIN_SPEED,
+#if HAS_BUZZER
+  MAIN_BEEPS,
+#endif
+#if HAS_KEY_LED
+  MAIN_LED,
+#endif
+  MAIN_EXTRAS, MAIN_CLEAR,
+};
+static const int MAIN_COUNT = sizeof(MAIN_ITEMS) / sizeof(MAIN_ITEMS[0]);
+
+static int mainIndex(MainItem item) {
+  for (int i = 0; i < MAIN_COUNT; i++) {
+    if (MAIN_ITEMS[i] == item) return i;
+  }
+  return 0;
+}
 
 // A submenu that picks one value for a setting
 struct OptionPage {
@@ -46,7 +66,7 @@ static const OptionPage OPTION_PAGES[] = {
 };
 
 static const int LINE_H = 8 * MENU_TEXT_SIZE + 2;
-static const int VISIBLE = 80 / LINE_H;
+static const int VISIBLE = DISPLAY_H / LINE_H;
 
 enum Page { MAIN, OPTIONS };
 static Page page;
@@ -54,7 +74,7 @@ static const OptionPage *opts;  // when page == OPTIONS
 static int cursor;
 static int top;  // first visible item, for menus longer than the screen
 
-static const OptionPage *optionPageFor(int item) {
+static const OptionPage *optionPageFor(MainItem item) {
   for (const OptionPage &p : OPTION_PAGES) {
     if (p.item == item) return &p;
   }
@@ -84,14 +104,16 @@ static void itemLabel(int i, char *buf, size_t n) {
     strlcpy(buf, i == 0 ? "Back" : opts->options[i - 1].name, n);
     return;
   }
-  if (const OptionPage *p = optionPageFor(i)) {
+  MainItem item = MAIN_ITEMS[i];
+  if (const OptionPage *p = optionPageFor(item)) {
     snprintf(buf, n, "%s: %s", p->title, currentPreview(*p));
     return;
   }
-  switch (i) {
+  switch (item) {
     case MAIN_BACK: strlcpy(buf, "Back", n); break;
     case MAIN_CHART: strlcpy(buf, settings.chart ? "Hide chart" : "Show chart", n); break;
     case MAIN_CLEAR: strlcpy(buf, "Clear", n); break;
+    default: buf[0] = 0;
   }
 }
 
@@ -106,7 +128,7 @@ static void draw() {
     int y = (i - top) * LINE_H;
     uint16_t fg = white;
     if (i == cursor) {
-      canvas.fillRect(0, y, 160, LINE_H, white);
+      canvas.fillRect(0, y, DISPLAY_W, LINE_H, white);
       fg = 0;
     }
     char label[32];
@@ -116,7 +138,7 @@ static void draw() {
     canvas.print(label);
     // Dot marks the option that matches the current setting
     if (page == OPTIONS && i > 0 && isSet(*opts, opts->options[i - 1])) {
-      canvas.fillCircle(160 - 8, y + LINE_H / 2, 2, fg);
+      canvas.fillCircle(DISPLAY_W - 8, y + LINE_H / 2, 2, fg);
     }
   }
   displayPush();
@@ -127,18 +149,19 @@ static void draw() {
 static bool select() {
   if (page == OPTIONS) {
     if (cursor == 0) {
-      showPage(MAIN, opts->item);
+      showPage(MAIN, mainIndex(opts->item));
       return true;
     }
     opts->set(opts->options[cursor - 1].value);
     return false;
   }
 
-  switch (cursor) {
+  MainItem item = MAIN_ITEMS[cursor];
+  switch (item) {
     case MAIN_BACK: return false;
     case MAIN_CHART: settingsSetChart(!settings.chart); return false;
     case MAIN_CLEAR: termBegin(); return false;
-    default: showPage(OPTIONS, 0, optionPageFor(cursor)); return true;
+    default: showPage(OPTIONS, 0, optionPageFor(item)); return true;
   }
 }
 

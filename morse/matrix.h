@@ -1,6 +1,9 @@
 #pragma once
 #include <Arduino.h>
 
+// The 5x5 LED matrix and its on-screen copy, the console cursor. Devices
+// without a matrix have just the copy.
+//
 // Coordinates are 1-based as seen in the mounted orientation:
 // row 1 is the top, column 1 is the left.
 void mxBegin();

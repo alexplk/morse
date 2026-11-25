@@ -1,12 +1,15 @@
 #pragma once
-#include <Adafruit_ST7735.h>
+#include <Adafruit_GFX.h>
+#include "device.h"
 
-// Draw into `canvas`, then call displayPush() to send it to the screen
-extern GFXcanvas16 canvas;
+// Draw into `canvas`, then call displayPush() to send it to the screen.
+// Each kind of screen has its own display_*.cpp, picked by device.h.
+extern Adafruit_GFX &canvas;
 
 void displayBegin();
 void displayPush();
 // Send just one rectangle of the canvas, for small fast updates
 void displayPushRect(int x, int y, int w, int h);
-// The panel is BGR, so use this instead of color565
+// Colour for the screen; use this instead of color565. On a one-colour screen
+// anything under half brightness is off.
 uint16_t col(uint8_t r, uint8_t g, uint8_t b);

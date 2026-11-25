@@ -13,8 +13,8 @@ uint32_t buttonPressMs();
 uint32_t buttonHeldMs();
 
 // Which physical key is held right now (not debounced)
-bool buttonModuleHeld();
+bool buttonMainHeld();
 bool buttonOnboardHeld();
 
-// Button module LED, perceived brightness 0..1
+// Key LED, perceived brightness 0..1. Does nothing on devices without one.
 void buttonLed(float level);

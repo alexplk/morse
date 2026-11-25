@@ -4,20 +4,20 @@
     {
       "label": "Compile",
       "type": "shell",
-      "command": "arduino-cli compile --build-path build/${input:sketch} --export-binaries ${input:sketch}",
+      "command": "./build.sh ${input:device}",
       "group": { "kind": "build", "isDefault": true },
       "problemMatcher": "$gcc"
     },
     {
       "label": "Upload",
       "type": "shell",
-      "command": "arduino-cli compile --build-path build/${input:sketch} --upload ${input:sketch}",
+      "command": "./build.sh ${input:device} upload",
       "problemMatcher": "$gcc"
     },
     {
       "label": "Monitor",
       "type": "shell",
-      "command": "arduino-cli monitor -p /dev/cu.usbmodem111401 -c baudrate=115200",
+      "command": "./build.sh ${input:device} monitor",
       "isBackground": true,
       "problemMatcher": []
     },
@@ -30,17 +30,17 @@
     {
       "label": "Refresh IntelliSense",
       "type": "shell",
-      "command": "arduino-cli compile --build-path build/${input:sketch} --only-compilation-database ${input:sketch} && cp build/${input:sketch}/compile_commands.json build/compile_commands.json",
+      "command": "./build.sh ${input:device} intellisense",
       "problemMatcher": []
     }
   ],
   "inputs": [
     {
-      "id": "sketch",
+      "id": "device",
       "type": "pickString",
-      "description": "Sketch",
-      "options": ["morse"],
-      "default": "morse"
+      "description": "Device",
+      "options": ["genesis_mini", "elegoo_oled"],
+      "default": "genesis_mini"
     }
   ]
 }

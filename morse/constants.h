@@ -1,28 +1,15 @@
 #pragma once
 #include <Arduino.h>
 
-// System-wide settings for the Morse trainer
+// System-wide settings for the Morse trainer, shared by every device. Pins,
+// screen and other hardware settings are in devices/<name>/device.h.
 
-// --- Matrix ---
-// Global LED brightness, 0..255. This is "100%": colours at 255 show at this level.
-static const uint8_t MATRIX_MAX_BRIGHTNESS = 30;
+// --- Perception curves ---
 // Colour levels are perceived brightness; this maps them to LED power.
 // 1.0 = linear, 2.2 = standard, higher = darker low end.
 static const float MATRIX_GAMMA = 2.2;
-
-// --- Display ---
-// 3 reads the right way up relative to the PCB print; the module is mounted upside down
-static const uint8_t DISPLAY_ROTATION = 1;
-// GFX font scale: 1 = 6x8 px per character, 2 = 12x16
-static const uint8_t TERM_TEXT_SIZE = 2;    // decoded text window
-static const uint8_t FOOTER_TEXT_SIZE = 1;  // footer strip at the bottom
-static const uint8_t MENU_TEXT_SIZE = 1;    // settings menu
-
-// --- Sound ---
-static const uint32_t TONE_HZ = 440;  // buzzer resonance is ~2700
-// Per-key volume, 0..1, multiplied by the Beeps setting (perceived loudness)
-static const float VOLUME_MODULE_KEY = 1.0;   // LED button on P3
-static const float VOLUME_ONBOARD_KEY = 0.0;  // user button on the board
+// Button LED brightness setting is perceived; this maps it to LED power
+static const float KEY_LED_GAMMA = 2.2;
 // Maps loudness to signal amplitude. 1.0 = linear, ~1.7 = textbook loudness
 // curve, higher = quieter low end.
 static const float VOLUME_GAMMA = 2.0;
@@ -42,7 +29,7 @@ static const uint32_t BLINK_MS = 40;
 
 // --- Boot ---
 // Greeting blinked in Morse on R1C1 at startup, at the current speed
-static const char BOOT_GREETING[] = "HI";
+static const char BOOT_GREETING[] = "";
 static const float BOOT_GREETING_LEVEL = 0.2;  // white, 0..1 of 100%
 
 // --- Saved settings: defaults until changed in the menu ---
@@ -76,7 +63,3 @@ static const float COLOR_SHIFT_RATE = 2 * FILL_RATE;
 // --- Key ---
 // How often onKeyHeld() runs while the key is down
 static const uint32_t KEY_TICK_MS = 10;
-// The button module filters bounce in hardware (1ms RC); this catches anything left
-static const uint32_t DEBOUNCE_MS = 10;
-// Button LED brightness setting is perceived; this maps it to LED power
-static const float KEY_LED_GAMMA = 2.2;

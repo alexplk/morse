@@ -9,14 +9,14 @@
 // Changes are drawn on the next termRefresh().
 
 void termBegin();
-void termPut(char c, bool bad = false);  // bad characters are drawn in red
+void termPut(char c, bool bad = false);  // bad characters are drawn in red, or inverted
 // A space, unless at the start of a line where the wrap already separates words
 void termSpace();
 // The next character starts a new line (nothing if already at a line start).
 // In the one-line console (chart on) it adds a space instead.
 void termNewline();
 // Footer text, right corner or (leftAlign) left edge; "" clears it. Text too
-// wide for the line is tightened, then loses its first words.
+// wide for the line shows its end and clips the start.
 void termFooter(const char *text, bool leftAlign = false);
 // Signals of the letter being keyed; chart letters not matching are greyed
 void termChartPrefix(const char *pattern);

@@ -1,9 +1,10 @@
-// Morse code trainer — Axiometa Genesis Mini
-// P1 display, P2 5x5 matrix, P3 LED button (the key), P4 buzzer.
-// The onboard user button works as a second key.
+// Morse code trainer, for the devices in devices/ (build with ./build.sh).
+// device.h sets the pins, the screen and which parts a device has; anything
+// about the matrix, buzzer or key LED is skipped where there isn't one, but
+// the matrix always has a copy on screen as the console cursor.
 //
-// Key down starts a beep (Beeps setting times per-key volume in constants.h)
-// and the button LED (LED setting). Each signal is drawn live on the matrix as it's
+// Key down starts a beep (Beeps setting times per-key volume in device.h)
+// and the key LED (LED setting). Each signal is drawn live on the matrix as it's
 // held (see sequence.h): green dot filling up, turning into a red two-LED dash
 // past the threshold. As a letter's first signal, holding past the command
 // threshold makes it a command: a third LED fills and all three turn yellow.
@@ -25,9 +26,9 @@
 //
 // All unit-based times are scaled by the speed setting (see settings.h).
 // At boot the matrix blinks BOOT_GREETING in Morse on R1C1.
-// The LED button module is optional; the onboard button works on its own.
+// The main key is optional; the onboard button works on its own.
 
-#include "pins.h"
+#include "device.h"
 #include "constants.h"
 #include "settings.h"
 #include "display.h"
@@ -84,9 +85,18 @@ static void closeMenu() {
   Serial.println("menu closed");
 }
 
+// Beep loudness for the key being pressed, 0 = silent
+static float keyVolume() {
+#if HAS_BUZZER
+  return settings.volume * (buttonMainHeld() ? VOLUME_MAIN_KEY : VOLUME_ONBOARD_KEY);
+#else
+  return 0;
+#endif
+}
+
 static void onKeyDown() {
   buttonLed(settings.keyLed);
-  float volume = settings.volume * (buttonModuleHeld() ? VOLUME_MODULE_KEY : VOLUME_ONBOARD_KEY);
+  float volume = keyVolume();
   beeping = volume > 0;  // otherwise the buzzer is untouched
   if (beeping) soundOn(volume);
 

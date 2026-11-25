@@ -1,20 +1,18 @@
 #include "matrix.h"
-#include "pins.h"
+#include "device.h"
 #include "constants.h"
-#include <Adafruit_NeoPixel.h>
 
-static Adafruit_NeoPixel strip(25, MATRIX_PIN, NEO_GRB + NEO_KHZ800);
+// Without a matrix (HAS_MATRIX 0) only the screen mirror is kept
 
 // What the screen mirror shows for each LED: its colour as set, before gamma
 // and the brightness cap, unless mxSet was given a separate screen colour
 static uint32_t shown[5][5];
 static bool changed;
 
-// Every row runs the same direction (no zigzag). With the module upside down
-// the strip starts at R5C5 and runs right to left, bottom row first.
-static int index(int row, int col) {
-  return (5 - row) * 5 + (5 - col);
-}
+#if HAS_MATRIX
+#include <Adafruit_NeoPixel.h>
+
+static Adafruit_NeoPixel strip(25, MATRIX_PIN, NEO_GRB + NEO_KHZ800);
 
 // Gamma and the 100% cap in one step, so low levels are only rounded once.
 // Any non-zero level stays at least 1 so it never rounds to off.
@@ -28,16 +26,22 @@ static uint32_t ledColor(uint32_t color) {
   return Adafruit_NeoPixel::Color(level(color >> 16), level(color >> 8), level(color));
 }
 
+#endif
+
 void mxBegin() {
+#if HAS_MATRIX
   strip.begin();
   strip.show();
+#endif
 }
 
 static int blinkRow = 0, blinkCol;  // blinkRow 0 = no blink running
 static uint32_t blinkEnd;
 
 void mxClear() {
+#if HAS_MATRIX
   strip.clear();
+#endif
   memset(shown, 0, sizeof(shown));
   blinkRow = 0;
 }
@@ -58,8 +62,11 @@ void mxUpdate() {
     blinkRow = 0;
   }
 }
+
 void mxShow() {
+#if HAS_MATRIX
   strip.show();
+#endif
   changed = true;
 }
 
@@ -68,7 +75,9 @@ void mxSet(int row, int col, uint32_t color) { mxSet(row, col, color, color); }
 void mxSet(int row, int col, uint32_t color, uint32_t screenColor) {
   if (row < 1 || row > 5 || col < 1 || col > 5) return;
   shown[row - 1][col - 1] = screenColor;
-  strip.setPixelColor(index(row, col), ledColor(color));
+#if HAS_MATRIX
+  strip.setPixelColor(matrixIndex(row, col), ledColor(color));
+#endif
 }
 
 uint32_t mxGet(int row, int col) { return shown[row - 1][col - 1]; }
@@ -87,4 +96,4 @@ void mxFill(uint32_t color) {
   for (int r = 1; r <= 5; r++) mxFillRow(r, color);
 }
 
-uint32_t mxColor(uint8_t r, uint8_t g, uint8_t b) { return Adafruit_NeoPixel::Color(r, g, b); }
+uint32_t mxColor(uint8_t r, uint8_t g, uint8_t b) { return (uint32_t)r << 16 | (uint32_t)g << 8 | b; }
