@@ -33,6 +33,14 @@ With one board plugged in, the script finds its port. `remember` saves the board
 - `devices/<name>/board.conf`: the board to build for.
 - `docs/protocol.md`: the radio protocol.
 - `tests/`: protocol tests that run without a board, `tests/run.sh`.
-- `docs/schematics/`: Axiometa module schematics.
 
 To add a device, copy a folder in `devices/` and edit it. A new kind of screen also needs a `morse/display_*.cpp`.
+
+## Genesis Mini modules
+
+Schematics, from [Axiometa](https://www.axiometa.io):
+
+- [AX22-0034 IPS LCD 0.96](https://www.axiometa.io/cdn/shop/files/SCH_AX22-0034.pdf)
+- [AX22-0028 NeoPixel Matrix 5x5](https://www.axiometa.io/cdn/shop/files/SCH_AX22-0028.pdf)
+- [AX22-0050 Tactile LED Button](https://www.axiometa.io/cdn/shop/files/SCH_AX22-0050.pdf)
+- [AX22-0018 Passive Buzzer](https://www.axiometa.io/cdn/shop/files/SCH_AX22-0018.pdf)
