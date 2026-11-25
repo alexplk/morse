@@ -24,7 +24,8 @@ static const uint8_t DISPLAY_ROTATION = 0;  // 2 = upside down
 #define OLED_CS      21  // CS
 
 // GFX font scale: 1 = 6x8 px per character, 2 = 12x16
-static const uint8_t TERM_TEXT_SIZE = 2;    // decoded text window
+static const uint8_t TERM_TEXT_SIZE = 2;    // newest text
+static const uint8_t TERM_SMALL_TEXT_SIZE = 1;  // older text
 static const uint8_t FOOTER_TEXT_SIZE = 1;  // footer strip at the bottom
 static const uint8_t MENU_TEXT_SIZE = 1;    // settings menu
 

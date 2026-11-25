@@ -132,6 +132,8 @@ bool Link::receive(const uint8_t *data, int len, uint32_t now) {
     p.signalId = m.signalId;
     p.onAt = m.signalCount ? now - durationDecode(m.durations[0]) : now;
   }
+  if (fresh) p.queueCount = 0;
+  queueSignals(p, m, now);
   placeSignals(p, m, now);
   return true;
 }
@@ -226,6 +228,138 @@ bool Link::keyOn(uint16_t user, uint32_t t) const {
     }
   }
   return false;
+}
+
+// --- Playback ---
+
+static void push(Peer &p, const Queued &q) {
+  if (p.queueCount == PLAY_QUEUE) {  // can't be within the longest delay
+    memmove(p.queue, p.queue + 2, sizeof(Queued) * (PLAY_QUEUE - 2));
+    p.queueCount -= 2;
+    p.playStart = q.heardAt;
+  }
+  p.queue[p.queueCount++] = q;
+}
+
+// Sender's time unit, percent of it, but not less than can be heard
+static uint32_t units(const Peer &p, int percent) {
+  uint32_t ms = SPEED_UNIT_MS * SPEED_FACTORS[p.speed] * percent / 100;
+  return ms < PLAY_MIN_MS ? PLAY_MIN_MS : ms;
+}
+
+// Queues the signals that are new, and how long the one before them lasted
+void Link::queueSignals(Peer &p, const Message &m, uint32_t now) {
+  int n = m.signalCount;
+  if (n == 0) {
+    // Held or quiet too long to have an age
+    if (p.queueCount && p.queue[p.queueCount - 1].id == m.signalId) return;
+    p.queueCount = 0;
+    push(p, {m.signalId, false, false, 0, now});
+    p.playStart = p.liveStart = now;
+    return;
+  }
+
+  bool prompt = m.durations[0] == 0;  // sent as the latest signal began
+  uint32_t age = prompt ? 0 : durationDecode(m.durations[0]);
+  int added = p.queueCount ? (int8_t)(m.signalId - p.queue[p.queueCount - 1].id) : 0;
+  if (p.queueCount == 0 || added < 0) {
+    // First heard of this sender's keying: the message as it began may have been
+    // lost, so go back to a tone that's recent
+    int first = 0;
+    uint32_t back = age;
+    for (int i = 1; i < n; i++) {
+      back += durationDecode(m.durations[i]);
+      if (back > PLAY_JOIN_MS) break;
+      if (m.on == (i % 2 == 0)) first = i;
+    }
+    p.queueCount = 0;
+    for (int i = first; i >= 0; i--) {
+      push(p, {(uint8_t)(m.signalId - i), i % 2 ? !m.on : m.on, i == 0 && prompt,
+               (uint16_t)(i ? durationDecode(m.durations[i]) : 0), now});
+    }
+    p.playStart = now;
+    p.liveStart = now - age;
+    return;
+  }
+  if (added == 0) return;
+
+  Queued &last = p.queue[p.queueCount - 1];
+  if (added < n) {
+    uint32_t ms = durationDecode(m.durations[added]);
+    // Its start and end were both heard as they happened, which is finer than
+    // the encoding; the encoding still bounds it
+    if (added == 1 && prompt && last.prompt) {
+      uint32_t heard = now - last.heardAt, least = ms * 86 / 100, most = ms * 116 / 100;
+      ms = heard < least ? least : heard > most ? most : heard;
+    }
+    last.ms = ms;
+  }
+  bool lastOn = last.on;
+  for (int i = (added < n ? added : n) - 1; i >= 0; i--) {
+    bool on = i % 2 ? !m.on : m.on;
+    // Signals between were lost: keep two tones apart
+    if (on && lastOn) push(p, {(uint8_t)(m.signalId - i - 1), false, false, (uint16_t)units(p, PLAY_MIN_PAUSE), now});
+    push(p, {(uint8_t)(m.signalId - i), on, i == 0 && prompt, (uint16_t)(i ? durationDecode(m.durations[i]) : 0), now});
+    lastOn = on;
+  }
+  p.liveStart = now - age;
+}
+
+// What's left to play up to the present, if each signal takes as long as it did
+static uint32_t delayOf(const Peer &p, uint32_t now) {
+  if (p.queueCount < 2) return 0;
+  uint32_t played = since(now, p.playStart), ms = since(now, p.liveStart);
+  if (played < p.queue[0].ms) ms += p.queue[0].ms - played;
+  for (int i = 1; i < p.queueCount - 1; i++) ms += p.queue[i].ms;
+  return ms;
+}
+
+// How long to play a signal that has ended, at some delay
+static uint32_t playLength(const Peer &p, const Queued &q, uint32_t delay) {
+  if (q.ms == 0) return 0;
+  uint32_t ms = q.ms, least = ms * (100 - PLAY_CHANGE_PERCENT) / 100;
+  uint32_t over = delay > PLAY_DELAY_OK_MS ? delay - PLAY_DELAY_OK_MS : 0;
+  ms = over < ms - least ? ms - over : least;
+  int shortest = !q.on ? PLAY_MIN_PAUSE : q.ms >= units(p, PLAY_DASH_FROM) ? PLAY_MIN_DASH : PLAY_MIN_DOT;
+  uint32_t floor = units(p, shortest);
+  return ms < floor ? floor : ms;
+}
+
+static void drop(Peer &p, int n) {
+  p.queueCount -= n;
+  memmove(p.queue, p.queue + n, sizeof(Queued) * p.queueCount);
+}
+
+bool Link::play(uint16_t user, uint32_t now) {
+  for (Peer &p : peerList) {
+    if (p.user != user) continue;
+    while (p.queueCount > 1) {
+      uint32_t delay = delayOf(p, now), length = playLength(p, p.queue[0], delay);
+      if (delay > PLAY_DELAY_MAX_MS && !p.queue[0].on) {
+        if (p.queueCount > 2) {  // skip a tone and go on to the pause after it
+          drop(p, 2);
+          p.playStart = now;
+          continue;
+        }
+        length = 0;
+      }
+      if (since(now, p.playStart) < (int32_t)length) break;
+      drop(p, 1);
+      // Where this one should have ended, unless the next wasn't known yet
+      p.playStart += length;
+      if (since(p.queue[0].heardAt, p.playStart) > 0) p.playStart = p.queue[0].heardAt;
+    }
+    // Off after the longest duration, in case the release was lost
+    return p.queueCount && p.queue[0].on && since(now, p.playStart) < (int32_t)DURATION_MAX_MS;
+  }
+  return false;
+}
+
+uint32_t Link::playDelay(uint16_t user, uint32_t now) const {
+  for (const Peer &p : peerList) {
+    if (p.user == user) return delayOf(p, now);
+  }
+  return 0;
 }
 
 bool Link::conflict(uint32_t now) const {

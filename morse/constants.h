@@ -63,6 +63,19 @@ static const float FILL_RATE = (1.0 - FILL_START) / DASH_THRESHOLD_MS;
 // (-> yellow), 0..1 per ms. All LEDs of the signal shift together.
 static const float COLOR_SHIFT_RATE = 2 * FILL_RATE;
 
+// --- Text on screen ---
+// A finished message turns from large to small text this long after its last
+// character, or sooner if someone keys another
+static const uint32_t LARGE_TEXT_MS = 10000;
+// Messages kept, reboots included, and characters in all of them; the oldest go
+static const int HISTORY_LINES = 100;
+static const int HISTORY_CHARS = 4000;
+// New text is saved once nobody has keyed for this long, as saving pauses the
+// device for a moment. Text newer than that is lost with the power.
+static const uint32_t HISTORY_SAVE_MS = 4000;
+// Rows each step scrolls while reading back
+static const int READ_SCROLL_ROWS = 3;
+
 // --- Radio (see docs/protocol.md) ---
 // A line that has only a user's cursor goes away after this long without keying
 static const uint32_t EMPTY_LINE_MS = 5000;
@@ -72,9 +85,9 @@ static const uint32_t EMPTY_LINE_MS = 5000;
 // left out, as it marks unreadable letters.
 struct Rgb { uint8_t r, g, b; };
 static const Rgb USER_COLORS[] = {
-  {255, 235, 0},      // A yellow
+  {0, 240, 255},      // A cyan
   {70, 130, 255},     // B blue
-  {0, 240, 255},      // C cyan
+  {255, 235, 0},      // C yellow
   {130, 170, 255},    // D periwinkle
   {0, 200, 90},       // E emerald
   {255, 60, 230},     // F fuchsia

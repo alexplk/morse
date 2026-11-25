@@ -13,7 +13,21 @@ static const uint32_t SESSION_QUIET_MS = 60000;  // so is this much silence
 static const uint32_t MAX_LATENCY_MS = 200;      // longest expected from keying to hearing it
 static const uint32_t CONFLICT_MS = 10000;       // how long an ID clash is remembered
 
+// Playback of others' keying: a signal starts as soon as it can, and delay picked
+// up from lost messages is made up by playing faster (see docs/protocol.md).
+static const int PLAY_CHANGE_PERCENT = 20;      // most a signal is shortened to catch up
+static const uint32_t PLAY_DELAY_OK_MS = 40;    // delay not worth catching up; evens out the radio
+static const uint32_t PLAY_DELAY_MAX_MS = 1000; // past this, whole signals are skipped
+static const uint32_t PLAY_JOIN_MS = 500;       // how far back it starts with a sender just heard
+// Shortest signals played, in percent of the sender's time unit
+static const int PLAY_MIN_DOT = 33;
+static const int PLAY_MIN_PAUSE = 33;
+static const int PLAY_MIN_DASH = 200;
+static const int PLAY_DASH_FROM = 190;  // signals this long are dashes, allowing for rounding
+static const uint32_t PLAY_MIN_MS = 20;  // at any speed
+
 static const int MAX_PEERS = MAX_USER;
+static const int PLAY_QUEUE = 40;
 static const int TIMELINE = 48;  // signals kept per user
 
 // Stands in for characters that were lost on the way
@@ -24,6 +38,15 @@ struct Edge {
   uint8_t id;
   bool on;
   uint32_t start;
+};
+
+// A signal waiting to be played
+struct Queued {
+  uint8_t id;
+  bool on;
+  bool prompt;       // heard as it began
+  uint16_t ms;       // how long it lasted; 0 if unknown, or still going
+  uint32_t heardAt;
 };
 
 struct Peer {
@@ -37,6 +60,10 @@ struct Peer {
   uint32_t onAt;  // when that signal started
   int edgeCount;
   Edge edges[TIMELINE];  // oldest first
+  int queueCount;
+  Queued queue[PLAY_QUEUE];  // the one playing, then later ones; the last is still going
+  uint32_t playStart;   // when the one playing started
+  uint32_t liveStart;   // when the last one started
 };
 
 class Link {
@@ -61,6 +88,10 @@ class Link {
   bool receive(const uint8_t *data, int len, uint32_t now);
   // Whether a user's key is down, by the last message heard
   bool keyNow(uint16_t user, uint32_t now) const;
+  // Whether it's down in playback, which call often
+  bool play(uint16_t user, uint32_t now);
+  // How far playback is behind, in ms
+  uint32_t playDelay(uint16_t user, uint32_t now) const;
   // Whether it was down at time t, by the rebuilt timeline
   bool keyOn(uint16_t user, uint32_t t) const;
   const Peer *peers() const { return peerList; }
@@ -86,6 +117,7 @@ class Link {
 
   Peer peerList[MAX_PEERS] = {};
   Peer *findPeer(uint16_t user, uint32_t now);
+  void queueSignals(Peer &p, const Message &m, uint32_t now);
   void placeSignals(Peer &p, const Message &m, uint32_t now);
   void event(uint32_t now);
 };

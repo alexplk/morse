@@ -38,13 +38,13 @@ static const Option EXTRAS[] = {
 };
 
 enum MainItem {
-  MAIN_BACK, MAIN_CHART, MAIN_SPEED, MAIN_BEEPS, MAIN_VOLUME, MAIN_LED, MAIN_LED_LEVEL, MAIN_EXTRAS,
+  MAIN_BACK, MAIN_READ, MAIN_CHART, MAIN_SPEED, MAIN_BEEPS, MAIN_VOLUME, MAIN_LED, MAIN_LED_LEVEL, MAIN_EXTRAS,
   MAIN_RADIO, MAIN_USER, MAIN_CLEAR,
 };
 
 // The main menu, without items for parts this device doesn't have
 static const MainItem MAIN_ITEMS[] = {
-  MAIN_BACK, MAIN_CHART, MAIN_SPEED,
+  MAIN_BACK, MAIN_READ, MAIN_CHART, MAIN_SPEED,
 #if HAS_BUZZER
   MAIN_BEEPS, MAIN_VOLUME,
 #endif
@@ -136,6 +136,7 @@ static void itemLabel(int i, char *buf, size_t n) {
   }
   switch (item) {
     case MAIN_BACK: strlcpy(buf, "Back", n); break;
+    case MAIN_READ: strlcpy(buf, "Read", n); break;
     case MAIN_CHART: strlcpy(buf, settings.chart ? "Hide chart" : "Show chart", n); break;
     case MAIN_CLEAR: strlcpy(buf, "Clear", n); break;
     default: buf[0] = 0;
@@ -172,24 +173,25 @@ static void draw() {
   displayPush();
 }
 
-// Returns false when the selection closes the menu. Choosing an option in a
+// What the selection does to the menu. Choosing an option in a
 // submenu closes the whole menu; Back in a submenu returns to the main menu.
-static bool select() {
+static MenuResult select() {
   if (page == OPTIONS) {
     if (cursor == 0) {
       showPage(MAIN, mainIndex(opts->item));
-      return true;
+      return MENU_OPEN;
     }
     opts->set(opts->options[cursor - 1].value);
-    return false;
+    return MENU_CLOSED;
   }
 
   MainItem item = MAIN_ITEMS[cursor];
   switch (item) {
-    case MAIN_BACK: return false;
-    case MAIN_CHART: settingsSetChart(!settings.chart); return false;
-    case MAIN_CLEAR: termBegin(); return false;
-    default: showPage(OPTIONS, 0, optionPageFor(item)); return true;
+    case MAIN_BACK: return MENU_CLOSED;
+    case MAIN_READ: return MENU_READ;
+    case MAIN_CHART: settingsSetChart(!settings.chart); return MENU_CLOSED;
+    case MAIN_CLEAR: termBegin(); return MENU_CLOSED;
+    default: showPage(OPTIONS, 0, optionPageFor(item)); return MENU_OPEN;
   }
 }
 
@@ -199,11 +201,14 @@ void menuOpen(bool conflict) {
   draw();
 }
 
-bool menuInput(Signal s) {
+MenuResult menuInput(Signal s) {
   int n = itemCount();
   if (s == DOT) cursor = (cursor + 1) % n;
   else if (s == DASH) cursor = (cursor + n - 1) % n;
-  else if (!select()) return false;
+  else {
+    MenuResult result = select();
+    if (result != MENU_OPEN) return result;
+  }
   draw();
-  return true;
+  return MENU_OPEN;
 }

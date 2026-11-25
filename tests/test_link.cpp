@@ -227,7 +227,71 @@ static void testTwoSenders() {
   CHECK(got[1] == "ABCDEFGHIJKLMNOPQRST" && got[2] == "abcdefghijklmnopqrst");
 }
 
+// Playback of others' keying, with lost and late messages
+static void testPlayback(uint32_t unit, float speed, int lossPercent) {
+  srand(3);
+  Link a, b;
+  a.begin(3, 0xFFF0FFFA);
+  b.begin(4, 1);
+  struct Ev { uint32_t at; bool on; };
+  std::vector<Ev> evs;
+  uint32_t t0 = 0xFFFFFFFF - 5000, t = t0 + 50;
+  std::string want, have;
+  for (int i = 0; i < 300; i++) {
+    for (int s = 0; s < 3; s++) {
+      bool dash = rand() % 2;
+      evs.push_back({t, true});
+      t += (dash ? 3 : 1) * unit * (85 + rand() % 31) / 100;
+      evs.push_back({t, false});
+      t += unit * (85 + rand() % 31) / 100;
+      want += dash ? '-' : '.';
+    }
+    t += 2 * unit;
+    if (i % 50 == 49) t += 2500;
+  }
+  struct Air { uint32_t at; uint8_t d[MSG_MAX]; int n; };
+  std::vector<Air> air;
+  size_t e = 0;
+  bool was = false;
+  uint32_t changed = t0, shortest = 1000, most = 0;
+  for (uint32_t now = t0; (int32_t)(t + 3000 - now) > 0; now++) {
+    while (e < evs.size() && (int32_t)(now - evs[e].at) >= 0) { a.key(evs[e].on, evs[e].at); e++; }
+    uint8_t out[MSG_MAX];
+    int n = a.build(now, speed, out);
+    if (n && rand() % 100 >= lossPercent) {
+      Air x; x.at = now + 3 + rand() % 12; x.n = n; memcpy(x.d, out, n); air.push_back(x);
+    }
+    for (size_t i = 0; i < air.size();) {
+      if (air[i].at != now) { i++; continue; }
+      b.receive(air[i].d, air[i].n, now);
+      air.erase(air.begin() + i);
+    }
+    bool on = b.play(3, now);
+    most = std::max(most, b.playDelay(3, now));
+    if (on == was) continue;
+    uint32_t ms = now - changed;
+    if (changed != t0) shortest = std::min(shortest, ms);
+    if (was) have += ms > unit * 16 / 10 ? '-' : '.';
+    was = on;
+    changed = now;
+  }
+  CHECK(!was && b.playDelay(3, t + 3000) == 0);
+  CHECK(shortest + 1 >= std::max(unit * PLAY_MIN_DOT / 100, PLAY_MIN_MS));
+  CHECK(most <= PLAY_DELAY_MAX_MS);
+  int wrong = 0;
+  for (size_t i = 0; i < want.size() && i < have.size(); i++) wrong += want[i] != have[i];
+  if (lossPercent <= 25) {
+    CHECK(have.size() == want.size());
+    CHECK(wrong * 100 <= lossPercent * (int)want.size() / 2);
+  }
+}
+
 int main() {
+  for (int loss : {0, 10, 25, 60}) {
+    testPlayback(240, 2, loss);
+    testPlayback(120, 1, loss);
+    testPlayback(60, 0.5, loss);
+  }
   testDurations();
   testEncoding();
   testSessions();

@@ -20,6 +20,7 @@ static const int DURATION_LEVELS = 16;
 // Speeds by index, as multipliers of every unit-based time: 0 extra slow .. 4 extra fast
 static const float SPEED_FACTORS[] = {4, 2, 1, 0.5, 0.25};
 static const int SPEED_COUNT = 5;
+static const uint32_t SPEED_UNIT_MS = 120;  // time unit at multiplier 1
 
 // Characters besides printable ASCII
 static const char CHAR_LINE_BREAK = '\n';

@@ -12,7 +12,8 @@
 //
 // Text mode: after a release, silence moves through the gaps in constants.h:
 //   letter gap  letter decoded and printed on screen, matrix cleared
-//   word gap    space, R1C1 blinks white (BLINK_WORD_GAP)
+//   word gap    space before the next character, R1C1 blinks white
+//               (BLINK_WORD_GAP)
 //   line break  next character starts a new line, R5C1 blinks white
 //               (BLINK_LINE_BREAK)
 // The screen footer (Extras setting) shows either a mnemonic for the letter
@@ -24,6 +25,10 @@
 //
 // Menu mode (see menu.h): every signal acts on release, so each one is drawn
 // on row 1 and there are no gaps.
+//
+// Read mode, from the menu: past messages. A tap scrolls up READ_SCROLL_ROWS, a
+// hold scrolls down as many every dash threshold. A hold that starts at the end
+// goes back to text mode instead. There's no beep.
 //
 // All unit-based times are scaled by the speed setting (see settings.h).
 // Keying and text go out by radio as they happen, and other users' show up in
@@ -46,11 +51,12 @@
 #include "radio.h"
 #include "sequence.h"
 #include "morse_code.h"
+#include "storage.h"
 #include "terminal.h"
 #include "mnemonics.h"
 #include "menu.h"
 
-enum Mode { TEXT, MENU };
+enum Mode { TEXT, MENU, READ };
 static Mode mode = TEXT;
 
 static uint32_t nextTickMs;  // held time at which onKeyHeld() next runs
@@ -59,6 +65,11 @@ static float keyedVolume;    // its beep loudness, 0 = silent
 static bool keySent;         // the signal being keyed goes out by radio
 static uint32_t keyDownAt;
 static bool commandAllowed;  // the signal being keyed may become a command
+static bool ignoreKey;       // the rest of this press does nothing
+
+// Hold in read mode
+static bool readExit;          // started at the end, so it exits
+static uint32_t nextScrollMs;  // held time at which it next acts
 
 // Letter in progress
 static bool inLetter = false;
@@ -68,6 +79,8 @@ static int patternLen;
 // Silence since the last release, and which gaps it has already produced
 static uint32_t releasedAt;
 static bool spaced = true, lineBroken = true;
+
+static_assert(SPEED_UNIT_MS == UNIT_MS, "speeds sent are multiples of the same unit");
 
 static Link radioLink;
 static int radioUser;  // 0 while the radio is off
@@ -94,17 +107,38 @@ static void openMenu() {
   mode = MENU;
   termFooter("");
   inLetter = false;
+  termKeyCancel(settings.userId);
   termChartPrefix("");
   spaced = lineBroken = true;  // drop gaps still pending from text mode
   Serial.println("menu");
   menuOpen(radioLink.conflict(millis()));
 }
 
-static void closeMenu() {
+static void showText() {
   mode = TEXT;
   seqStart();  // clear the matrix
   termRedraw();
-  Serial.println("menu closed");
+  Serial.println("text");
+}
+
+static void showRead() {
+  mode = READ;
+  seqStart();
+  termReadOpen();
+  Serial.println("read");
+}
+
+// A hold in read mode, however long so far
+static void readHold(uint32_t heldMs) {
+  for (; mode == READ && heldMs >= nextScrollMs; nextScrollMs += timing.dash) {
+    if (readExit) {
+      ignoreKey = true;
+      keyedOn = false;
+      showText();
+    } else {
+      termReadScroll(READ_SCROLL_ROWS);
+    }
+  }
 }
 
 // Beep loudness for the key being pressed, 0 = silent
@@ -117,8 +151,9 @@ static float keyVolume() {
 }
 
 static void onKeyDown() {
+  ignoreKey = false;
   keyedOn = true;
-  keyedVolume = keyVolume();
+  keyedVolume = mode == READ ? 0 : keyVolume();
   keyDownAt = millis() - buttonHeldMs();
   keySent = mode == TEXT && settings.radio;
   if (keySent) radioLink.key(true, keyDownAt);
@@ -128,7 +163,13 @@ static void onKeyDown() {
     // Menu signals act on release, so each one starts fresh on row 1
     commandAllowed = true;
     seqStart();
+  } else if (mode == READ) {
+    commandAllowed = false;
+    seqStart();
+    readExit = termReadAtEnd();
+    nextScrollMs = timing.dash;
   } else {
+    termKey(settings.userId, true);
     if (settings.extras == EXTRAS_STATS) termFooter("");
     commandAllowed = !inLetter;
     if (commandAllowed) {
@@ -143,21 +184,35 @@ static void onKeyDown() {
 
 // Runs every KEY_TICK_MS while the key is down. UI updates go here.
 static void onKeyHeld(uint32_t heldMs) {
+  if (ignoreKey) return;
+  if (mode == READ) readHold(heldMs);
+  if (ignoreKey) return;
   seqDrawHeld(heldMs, commandAllowed);
   if (mode == TEXT) showMnemonic(classify(heldMs, commandAllowed));
 }
 
 static void onKeyUp(uint32_t heldMs) {
   keyedOn = false;
+  if (ignoreKey) return;
   if (keySent) radioLink.key(false, keyDownAt + heldMs);
   Signal s = classify(heldMs, commandAllowed);
   seqCommit(s);
   Serial.printf("press %lu ms\n", heldMs);
 
   if (mode == MENU) {
-    if (!menuInput(s)) closeMenu();
+    MenuResult result = menuInput(s);
+    if (result == MENU_CLOSED) showText();
+    if (result == MENU_READ) showRead();
     return;
   }
+
+  if (mode == READ) {
+    if (s == DOT) termReadScroll(-READ_SCROLL_ROWS);
+    else readHold(heldMs);
+    return;
+  }
+
+  termKey(settings.userId, false);
 
   if (s == COMMAND) {
     openMenu();
@@ -220,7 +275,8 @@ static void onRemoteChar(uint16_t user, char c) {
 }
 
 // Sends what's due, takes in what arrived, and returns whether anyone else's
-// key is down, by the latest message
+// key is down, as played back. Cursors show it by the latest message instead, as
+// text doesn't wait for playback.
 static bool updateRadio() {
   uint32_t now = millis();
   int user = settings.radio ? settings.userId : 0;
@@ -259,7 +315,7 @@ static bool updateRadio() {
     if (on != othersKey[i]) Serial.printf("user %c key %s\n", userLetter(user), on ? "down" : "up");
     othersKey[i] = on;
     termKey(user, on);
-    any |= on;
+    any |= radioLink.play(user, now);
   }
   return any;
 }
@@ -326,6 +382,8 @@ void setup() {
   ledBegin();
   soundBegin();
   termBegin();
+  storageBegin();
+  termLoad();
   termRefresh();
 
   radioUser = settings.radio ? settings.userId : 0;
@@ -364,5 +422,8 @@ void loop() {
   if (mode == TEXT) {
     checkSilence();
     termRefresh();
+  } else if (mode == READ) {
+    termReadRefresh();
   }
+  if (!buttonDown() && !inLetter) termSave();
 }

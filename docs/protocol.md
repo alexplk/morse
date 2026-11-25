@@ -96,7 +96,20 @@ Receivers keep state per sender ID.
 
 A key-down signal never lasts longer than 2000 ms, so a lost release can't leave it on.
 
-**Live state.** Beeps, LEDs and cursors follow bit 7 of the latest message as it arrives, with no buffering. A lost key change sounds like line noise, and the next message corrects it. The timeline isn't used for this; it is kept for drawing signals later.
+**Cursors** follow bit 7 of the latest message as it arrives. The timeline is kept for drawing signals later.
+
+**Playback.** Beeps and LEDs play each sender's signals in order, from a queue:
+
+- A signal starts as soon as it is heard and everything before it has been played. It goes on until the next one is known, so nothing is held back when no messages are lost.
+- For a sender in a new session, it starts with the oldest tone that began in the last 500 ms, as the first message may have been lost.
+- A lost key change makes a signal run long, and puts playback behind by that much. Signals queued up meanwhile are played at their own lengths, which the next message carries.
+- While more than 40 ms behind, each signal is cut by up to 20 % to catch up. Up to 40 ms is left alone, as it evens out the radio's delay.
+- A signal isn't played for less than 0.33 units (a dot or a pause), 2 units (a dash) or 20 ms, with the sender's unit. A signal of at least 1.9 units counts as a dash, allowing for rounding.
+- When more than 1 s behind, a tone is skipped along with the pause before it, as many times as it takes. With nothing to skip, the pause is cut.
+- Playback is back with the sender at a pause over 2000 ms, or when it runs out of queue.
+- A length is what the message says. If the signal's start and end were both heard as they happened, it is the time between those, kept within the range the code stands for.
+
+A signal still going when its end is lost can't be shortened afterwards, so it can end up over 20 % too long. A tone can't go on past 2000 ms.
 
 **ID clash.** A message with the receiver's own sender ID is ignored, and shown as a warning for 10 s.
 

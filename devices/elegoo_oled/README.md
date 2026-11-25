@@ -63,7 +63,7 @@ From the repo root:
 ## Differences from the Genesis Mini
 
 - One colour, so a signal shows as one block (dot), two (dash) or three (command), each growing as it fills.
-- An unknown code is a `?` with its colours inverted, instead of red.
+- An unknown code is a `_` in the normal colour, instead of red.
 - The chart hides letters that don't match, instead of greying them.
 - No beeps. The LED settings drive the onboard LED.
 - The footer fits 21 characters, so long mnemonics show their end with the start clipped.

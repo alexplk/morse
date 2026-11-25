@@ -2,6 +2,8 @@
 
 A one-button Morse code trainer for ESP32 boards. Key letters and they appear on the screen, with a live view of each dot and dash. Hold the key for a long press to open the menu.
 
+To read past messages, pick Read in the menu. Tap to scroll up, hold to scroll down, and hold again at the end to go back. The last 100 messages are kept, even with the power off.
+
 Devices in range share what they key over Bluetooth LE ([protocol](docs/protocol.md)). Each user is a letter with its own colour, set in the menu under ID. Turn Radio off in the menu to practise alone. Messages aren't encrypted, so anyone nearby can read them.
 
 ## Devices
