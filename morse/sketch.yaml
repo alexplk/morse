@@ -1,0 +1,2 @@
+default_fqbn: esp32:esp32:axiometa_genesis_mini
+default_port: /dev/cu.usbmodem111401

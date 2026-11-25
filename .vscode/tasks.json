@@ -1,0 +1,46 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Compile",
+      "type": "shell",
+      "command": "arduino-cli compile --build-path build/${input:sketch} --export-binaries ${input:sketch}",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": "$gcc"
+    },
+    {
+      "label": "Upload",
+      "type": "shell",
+      "command": "arduino-cli compile --build-path build/${input:sketch} --upload ${input:sketch}",
+      "problemMatcher": "$gcc"
+    },
+    {
+      "label": "Monitor",
+      "type": "shell",
+      "command": "arduino-cli monitor -p /dev/cu.usbmodem111401 -c baudrate=115200",
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "Upload + Monitor",
+      "dependsOrder": "sequence",
+      "dependsOn": ["Upload", "Monitor"],
+      "problemMatcher": []
+    },
+    {
+      "label": "Refresh IntelliSense",
+      "type": "shell",
+      "command": "arduino-cli compile --build-path build/${input:sketch} --only-compilation-database ${input:sketch} && cp build/${input:sketch}/compile_commands.json build/compile_commands.json",
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "sketch",
+      "type": "pickString",
+      "description": "Sketch",
+      "options": ["morse"],
+      "default": "morse"
+    }
+  ]
+}

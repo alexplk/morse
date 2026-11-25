@@ -1,0 +1,11 @@
+{
+  "configurations": [
+    {
+      "name": "Genesis Mini",
+      "compileCommands": "${workspaceFolder}/build/compile_commands.json",
+      "cStandard": "gnu17",
+      "cppStandard": "gnu++2b"
+    }
+  ],
+  "version": 4
+}
