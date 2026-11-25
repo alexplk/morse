@@ -11,12 +11,24 @@ struct Option {
 };
 
 static const Option LEVELS[] = {
-  {"Off", "off", 0}, {"Low", "low", 0.15}, {"Medium", "medium", 0.5}, {"High", "high", 1},
+  {"Low", "low", 0.15}, {"Medium", "medium", 0.5}, {"High", "high", 1},
 };
-// Beeps: High is the old Medium, Medium the old Low, Low half of that
 static const Option VOLUMES[] = {
-  {"Off", "off", 0}, {"Low", "low", 0.075}, {"Medium", "medium", 0.15}, {"High", "high", 0.5},
+  {"Low", "low", 0.075}, {"Medium", "medium", 0.15}, {"High", "high", 0.5},
 };
+static const Option WHOS[] = {
+  {"Off", "off", WHO_OFF}, {"Others", "others", WHO_OTHERS}, {"Me", "me", WHO_ME}, {"Both", "both", WHO_BOTH},
+};
+static const Option ON_OFF[] = {{"Off", "off", 0}, {"On", "on", 1}};
+static const Option USERS[] = {
+  {"A", "A", 1}, {"B", "B", 2}, {"C", "C", 3}, {"D", "D", 4}, {"E", "E", 5},
+  {"F", "F", 6}, {"G", "G", 7}, {"H", "H", 8}, {"I", "I", 9}, {"J", "J", 10},
+  {"K", "K", 11}, {"L", "L", 12}, {"M", "M", 13}, {"N", "N", 14}, {"O", "O", 15},
+  {"P", "P", 16}, {"Q", "Q", 17}, {"R", "R", 18}, {"S", "S", 19}, {"T", "T", 20},
+  {"U", "U", 21}, {"V", "V", 22}, {"W", "W", 23}, {"X", "X", 24}, {"Y", "Y", 25},
+  {"Z", "Z", 26},
+};
+static_assert(sizeof(USERS) / sizeof(USERS[0]) == USER_COUNT, "one menu entry per user colour");
 static const Option SPEEDS[] = {
   {"Extra slow", "extra slow", 4}, {"Slow", "slow", 2}, {"Normal", "normal", 1},
   {"Fast", "fast", 0.5}, {"Extra fast", "extra fast", 0.25},
@@ -25,18 +37,21 @@ static const Option EXTRAS[] = {
   {"Off", "off", EXTRAS_OFF}, {"Mnemonics", "mnemonics", EXTRAS_MNEMONICS}, {"Stats", "stats", EXTRAS_STATS},
 };
 
-enum MainItem { MAIN_BACK, MAIN_CHART, MAIN_SPEED, MAIN_BEEPS, MAIN_LED, MAIN_EXTRAS, MAIN_CLEAR };
+enum MainItem {
+  MAIN_BACK, MAIN_CHART, MAIN_SPEED, MAIN_BEEPS, MAIN_VOLUME, MAIN_LED, MAIN_LED_LEVEL, MAIN_EXTRAS,
+  MAIN_RADIO, MAIN_USER, MAIN_CLEAR,
+};
 
 // The main menu, without items for parts this device doesn't have
 static const MainItem MAIN_ITEMS[] = {
   MAIN_BACK, MAIN_CHART, MAIN_SPEED,
 #if HAS_BUZZER
-  MAIN_BEEPS,
+  MAIN_BEEPS, MAIN_VOLUME,
 #endif
-#if HAS_KEY_LED
-  MAIN_LED,
+#if HAS_KEY_LED || HAS_ONBOARD_LED
+  MAIN_LED, MAIN_LED_LEVEL,
 #endif
-  MAIN_EXTRAS, MAIN_CLEAR,
+  MAIN_EXTRAS, MAIN_RADIO, MAIN_USER, MAIN_CLEAR,
 };
 static const int MAIN_COUNT = sizeof(MAIN_ITEMS) / sizeof(MAIN_ITEMS[0]);
 
@@ -59,10 +74,18 @@ struct OptionPage {
 
 static const OptionPage OPTION_PAGES[] = {
   {MAIN_SPEED, "Speed", SPEEDS, 5, [] { return settings.speed; }, settingsSetSpeed},
-  {MAIN_BEEPS, "Beeps", VOLUMES, 4, [] { return settings.volume; }, settingsSetVolume},
-  {MAIN_LED, "LED", LEVELS, 4, [] { return settings.keyLed; }, settingsSetKeyLed},
+  {MAIN_BEEPS, "Beeps", WHOS, 4, [] { return (float)settings.beeps; },
+   [](float v) { settingsSetBeeps((Who)lroundf(v)); }},
+  {MAIN_VOLUME, "Volume", VOLUMES, 3, [] { return settings.volume; }, settingsSetVolume},
+  {MAIN_LED, "LED", WHOS, 4, [] { return (float)settings.led; },
+   [](float v) { settingsSetLed((Who)lroundf(v)); }},
+  {MAIN_LED_LEVEL, "LED level", LEVELS, 3, [] { return settings.ledLevel; }, settingsSetLedLevel},
   {MAIN_EXTRAS, "Extras", EXTRAS, 3, [] { return (float)settings.extras; },
    [](float v) { settingsSetExtras((Extras)lroundf(v)); }},
+  {MAIN_RADIO, "Radio", ON_OFF, 2, [] { return settings.radio ? 1.0f : 0.0f; },
+   [](float v) { settingsSetRadio(v > 0.5f); }},
+  {MAIN_USER, "ID", USERS, USER_COUNT, [] { return (float)settings.userId; },
+   [](float v) { settingsSetUserId(lroundf(v)); }},
 };
 
 static const int LINE_H = 8 * MENU_TEXT_SIZE + 2;
@@ -72,6 +95,7 @@ enum Page { MAIN, OPTIONS };
 static Page page;
 static const OptionPage *opts;  // when page == OPTIONS
 static int cursor;
+static bool idConflict;
 static int top;  // first visible item, for menus longer than the screen
 
 static const OptionPage *optionPageFor(MainItem item) {
@@ -106,7 +130,8 @@ static void itemLabel(int i, char *buf, size_t n) {
   }
   MainItem item = MAIN_ITEMS[i];
   if (const OptionPage *p = optionPageFor(item)) {
-    snprintf(buf, n, "%s: %s", p->title, currentPreview(*p));
+    snprintf(buf, n, "%s: %s%s", p->title, currentPreview(*p),
+             item == MAIN_USER && idConflict ? " (in use!)" : "");
     return;
   }
   switch (item) {
@@ -126,9 +151,12 @@ static void draw() {
   canvas.setTextSize(MENU_TEXT_SIZE);
   for (int i = top; i < itemCount() && i < top + VISIBLE; i++) {
     int y = (i - top) * LINE_H;
+    // IDs show in their users' colours
     uint16_t fg = white;
+    if (page == OPTIONS && opts->item == MAIN_USER && i > 0) fg = userColor(i);
+    else if (page == MAIN && MAIN_ITEMS[i] == MAIN_USER) fg = userColor(settings.userId);
     if (i == cursor) {
-      canvas.fillRect(0, y, DISPLAY_W, LINE_H, white);
+      canvas.fillRect(0, y, DISPLAY_W, LINE_H, fg);
       fg = 0;
     }
     char label[32];
@@ -165,7 +193,8 @@ static bool select() {
   }
 }
 
-void menuOpen() {
+void menuOpen(bool conflict) {
+  idConflict = conflict;
   showPage(MAIN, 0);
   draw();
 }

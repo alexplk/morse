@@ -3,8 +3,9 @@
 // about the matrix, buzzer or key LED is skipped where there isn't one, but
 // the matrix always has a copy on screen as the console cursor.
 //
-// Key down starts a beep (Beeps setting times per-key volume in device.h)
-// and the key LED (LED setting). Each signal is drawn live on the matrix as it's
+// Key down starts a beep (Volume setting times per-key volume in device.h)
+// and the signal LEDs. The Beeps and LED settings pick whose keying does that:
+// this device's, other users', or both. Each signal is drawn live on the matrix as it's
 // held (see sequence.h): green dot filling up, turning into a red two-LED dash
 // past the threshold. As a letter's first signal, holding past the command
 // threshold makes it a command: a third LED fills and all three turn yellow.
@@ -25,6 +26,10 @@
 // on row 1 and there are no gaps.
 //
 // All unit-based times are scaled by the speed setting (see settings.h).
+// Keying and text go out by radio as they happen, and other users' show up in
+// the console (docs/protocol.md). Menu signals aren't sent. The Radio setting
+// turns all that off, for practice.
+//
 // At boot the matrix blinks BOOT_GREETING in Morse on R1C1.
 // The main key is optional; the onboard button works on its own.
 
@@ -35,6 +40,10 @@
 #include "matrix.h"
 #include "button.h"
 #include "sound.h"
+#include "led.h"
+#include "protocol.h"
+#include "link.h"
+#include "radio.h"
 #include "sequence.h"
 #include "morse_code.h"
 #include "terminal.h"
@@ -45,7 +54,10 @@ enum Mode { TEXT, MENU };
 static Mode mode = TEXT;
 
 static uint32_t nextTickMs;  // held time at which onKeyHeld() next runs
-static bool beeping;
+static bool keyedOn;         // this device's key, as shown by beep and LEDs
+static float keyedVolume;    // its beep loudness, 0 = silent
+static bool keySent;         // the signal being keyed goes out by radio
+static uint32_t keyDownAt;
 static bool commandAllowed;  // the signal being keyed may become a command
 
 // Letter in progress
@@ -56,6 +68,16 @@ static int patternLen;
 // Silence since the last release, and which gaps it has already produced
 static uint32_t releasedAt;
 static bool spaced = true, lineBroken = true;
+
+static Link radioLink;
+static int radioUser;  // 0 while the radio is off
+static bool othersKey[MAX_PEERS];
+
+// Adds to this device's own text, on screen and over the radio
+static void putOwn(char c) {
+  termPut(settings.userId, c);
+  if (settings.radio) radioLink.character(c, millis());
+}
 
 // Mnemonic for the letter so far plus the signal being held
 static void showMnemonic(Signal held) {
@@ -75,7 +97,7 @@ static void openMenu() {
   termChartPrefix("");
   spaced = lineBroken = true;  // drop gaps still pending from text mode
   Serial.println("menu");
-  menuOpen();
+  menuOpen(radioLink.conflict(millis()));
 }
 
 static void closeMenu() {
@@ -88,17 +110,19 @@ static void closeMenu() {
 // Beep loudness for the key being pressed, 0 = silent
 static float keyVolume() {
 #if HAS_BUZZER
-  return settings.volume * (buttonMainHeld() ? VOLUME_MAIN_KEY : VOLUME_ONBOARD_KEY);
+  return (settings.beeps & WHO_ME ? settings.volume : 0) * (buttonMainHeld() ? VOLUME_MAIN_KEY : VOLUME_ONBOARD_KEY);
 #else
   return 0;
 #endif
 }
 
 static void onKeyDown() {
-  buttonLed(settings.keyLed);
-  float volume = keyVolume();
-  beeping = volume > 0;  // otherwise the buzzer is untouched
-  if (beeping) soundOn(volume);
+  keyedOn = true;
+  keyedVolume = keyVolume();
+  keyDownAt = millis() - buttonHeldMs();
+  keySent = mode == TEXT && settings.radio;
+  if (keySent) radioLink.key(true, keyDownAt);
+  Serial.println("key down");
 
   if (mode == MENU) {
     // Menu signals act on release, so each one starts fresh on row 1
@@ -124,8 +148,8 @@ static void onKeyHeld(uint32_t heldMs) {
 }
 
 static void onKeyUp(uint32_t heldMs) {
-  if (beeping) soundOff();
-  buttonLed(0);
+  keyedOn = false;
+  if (keySent) radioLink.key(false, keyDownAt + heldMs);
   Signal s = classify(heldMs, commandAllowed);
   seqCommit(s);
   Serial.printf("press %lu ms\n", heldMs);
@@ -165,8 +189,7 @@ static void onLetterEnd() {
 
   char c = morseDecode(pattern);
   Serial.printf("letter %s = %c\n", pattern, c ? c : '?');
-  if (c) termPut(c);
-  else termPut('?', true);
+  putOwn(c ? c : CHAR_BAD);
 }
 
 static void blink(int row, int col) {
@@ -181,13 +204,84 @@ static void checkSilence() {
   if (inLetter && quiet >= timing.letterGap) onLetterEnd();
   if (!spaced && quiet >= timing.wordGap) {
     spaced = true;
-    termSpace();
+    putOwn(' ');
     if (BLINK_WORD_GAP) blink(1, 1);
   }
   if (!lineBroken && quiet >= timing.lineBreak) {
     lineBroken = true;
-    termNewline();
+    putOwn(CHAR_LINE_BREAK);
     if (BLINK_LINE_BREAK) blink(5, 1);
+  }
+}
+
+static void onRemoteChar(uint16_t user, char c) {
+  if (c >= ' ' && c != CHAR_BAD) Serial.printf("user %c: %c\n", userLetter(user), c);
+  termPut(user, c);
+}
+
+// Sends what's due, takes in what arrived, and returns whether anyone else's
+// key is down, by the latest message
+static bool updateRadio() {
+  uint32_t now = millis();
+  int user = settings.radio ? settings.userId : 0;
+  if (radioUser != user) {  // changed in the menu
+    radioUser = user;
+    radioLink.setUser(user);
+    memset(othersKey, 0, sizeof(othersKey));
+    termCloseLines();
+    radioListen(settings.radio);
+    if (!settings.radio) radioStop();
+  }
+
+  RadioPacket p;
+  while (radioReceive(p) && settings.radio) radioLink.receive(p.data, p.len, p.at);
+
+  uint8_t out[MSG_MAX];
+  int len = radioLink.build(now, settings.speed, out);
+  if (len) radioSend(out, len);
+  else if (!radioLink.active(now)) radioStop();
+
+  static bool warned = false;
+  bool conflict = radioLink.conflict(now);
+  if (conflict && !warned) {
+    Serial.printf("ID %c is also used by someone else\n", userLetter(settings.userId));
+    char text[32];
+    snprintf(text, sizeof(text), "ID %c in use nearby", userLetter(settings.userId));
+    termFooter(text, true);
+  }
+  warned = conflict;
+
+  bool any = false;
+  for (int i = 0; i < MAX_PEERS; i++) {
+    uint16_t user = radioLink.peers()[i].user;
+    if (!user) continue;
+    bool on = radioLink.keyNow(user, now);
+    if (on != othersKey[i]) Serial.printf("user %c key %s\n", userLetter(user), on ? "down" : "up");
+    othersKey[i] = on;
+    termKey(user, on);
+    any |= on;
+  }
+  return any;
+}
+
+// Beep and LEDs, from this device's key and everyone else's
+static void updateOutputs(bool othersOn) {
+  static float volume = 0, level = 0;
+  float v = keyedOn ? keyedVolume : 0;
+#if HAS_BUZZER
+  if (v == 0 && othersOn && (settings.beeps & WHO_OTHERS)) v = settings.volume * VOLUME_OTHERS;
+#endif
+  if (v != volume) {
+    volume = v;
+    if (v > 0) soundOn(v);
+    else soundOff();
+  }
+
+  bool lit = (keyedOn && (settings.led & WHO_ME)) || (othersOn && (settings.led & WHO_OTHERS));
+  float l = lit ? settings.ledLevel : 0;
+  if (l != level) {
+    level = l;
+    ledSet(l);
   }
 }
 
@@ -221,13 +315,24 @@ static void playGreeting() {
 
 void setup() {
   Serial.begin(115200);
+#if ARDUINO_USB_CDC_ON_BOOT && ARDUINO_USB_MODE
+  // Drop output nobody is reading; by default it would stall the sketch
+  Serial.setTxTimeoutMs(0);
+#endif
   settingsBegin();
   displayBegin();
   mxBegin();
   buttonBegin();
+  ledBegin();
   soundBegin();
   termBegin();
   termRefresh();
+
+  radioUser = settings.radio ? settings.userId : 0;
+  radioLink.onChar = onRemoteChar;
+  radioLink.begin(radioUser, esp_random());
+  radioListen(settings.radio);
+  Serial.printf("user %c, radio %s\n", userLetter(settings.userId), settings.radio ? "on" : "off");
 
   playGreeting();
 }
@@ -252,6 +357,8 @@ void loop() {
   }
 
   if (buttonReleased()) onKeyUp(buttonPressMs());
+
+  updateOutputs(updateRadio());
 
   mxUpdate();
   if (mode == TEXT) {

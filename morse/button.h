@@ -15,6 +15,3 @@ uint32_t buttonHeldMs();
 // Which physical key is held right now (not debounced)
 bool buttonMainHeld();
 bool buttonOnboardHeld();
-
-// Key LED, perceived brightness 0..1. Does nothing on devices without one.
-void buttonLed(float level);

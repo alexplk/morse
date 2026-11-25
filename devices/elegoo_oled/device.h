@@ -8,6 +8,7 @@
 #define HAS_MATRIX  0
 #define HAS_KEY_LED 0
 #define HAS_BUZZER  0
+#define HAS_ONBOARD_LED 1
 
 // --- Display: 0.96" SSD1306 128x64 OLED, 4-wire SPI ---
 #define DISPLAY_SSD1306
@@ -32,6 +33,10 @@ static const int CHART_COLS = 5;
 static const int CHART_CODE_X = 7;    // code starts this far right of the letter
 static const int CHART_SYMBOL_W = 4;  // monospace cell for a dot or a dash
 static const int CHART_DASH_W = 3, CHART_DOT_W = 1;
+
+// --- Onboard LED, shows signals ---
+#define ONBOARD_LED_RGB 0
+#define ONBOARD_LED_PIN 2  // usual place for the blue LED, HIGH = on
 
 // --- Keys, LOW when pressed ---
 #define MAIN_KEY_PIN    4  // breadboard button to GND, board label D4

@@ -2,7 +2,7 @@
 
 An ELEGOO ESP32 dev board, a 0.96" SPI OLED and one button. The screen does everything: the block cursor stands in for the LED matrix.
 
-Not yet built or tested on hardware.
+Runs on hardware.
 
 ## Parts
 
@@ -22,7 +22,7 @@ Everything runs at 3.3 V. Wire it with USB unplugged. All the pins are on the si
 | 3V3 | | OLED VCC |
 | GND | | OLED GND |
 | D15 | 15 | leave free |
-| D2 | 2 | leave free |
+| D2 | 2 | leave free: the usual pin of the onboard LED, which shows signals |
 | D4 | 4 | Key |
 | RX2 | 16 | OLED D0 (CLK, SCL, SCK) |
 | TX2 | 17 | OLED D1 (DIN, SDA, MOSI) |
@@ -65,7 +65,7 @@ From the repo root:
 - One colour, so a signal shows as one block (dot), two (dash) or three (command), each growing as it fills.
 - An unknown code is a `?` with its colours inverted, instead of red.
 - The chart hides letters that don't match, instead of greying them.
-- No Beeps or LED in the menu.
+- No beeps. The LED settings drive the onboard LED.
 - The footer fits 21 characters, so long mnemonics show their end with the start clipped.
 
 ## Troubleshooting

@@ -2,6 +2,8 @@
 
 A one-button Morse code trainer for ESP32 boards. Key letters and they appear on the screen, with a live view of each dot and dash. Hold the key for a long press to open the menu.
 
+Devices in range share what they key over Bluetooth LE ([protocol](docs/protocol.md)). Each user is a letter with its own colour, set in the menu under ID. Turn Radio off in the menu to practise alone. Messages aren't encrypted, so anyone nearby can read them.
+
 ## Devices
 
 | Device | Hardware |
@@ -27,6 +29,8 @@ With one board plugged in, the script finds its port. `remember` saves the board
 - `morse/`: the sketch, shared by every device. Behaviour settings are in `morse/constants.h`.
 - `devices/<name>/device.h`: pins, screen, and which parts the device has.
 - `devices/<name>/board.conf`: the board to build for.
+- `docs/protocol.md`: the radio protocol.
+- `tests/`: protocol tests that run without a board, `tests/run.sh`.
 - `docs/schematics/`: Axiometa module schematics.
 
 To add a device, copy a folder in `devices/` and edit it. A new kind of screen also needs a `morse/display_*.cpp`.

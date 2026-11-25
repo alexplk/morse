@@ -8,7 +8,7 @@
 // Colour levels are perceived brightness; this maps them to LED power.
 // 1.0 = linear, 2.2 = standard, higher = darker low end.
 static const float MATRIX_GAMMA = 2.2;
-// Button LED brightness setting is perceived; this maps it to LED power
+// LED level setting is perceived brightness; this maps it to LED power
 static const float KEY_LED_GAMMA = 2.2;
 // Maps loudness to signal amplitude. 1.0 = linear, ~1.7 = textbook loudness
 // curve, higher = quieter low end.
@@ -33,10 +33,13 @@ static const char BOOT_GREETING[] = "";
 static const float BOOT_GREETING_LEVEL = 0.2;  // white, 0..1 of 100%
 
 // --- Saved settings: defaults until changed in the menu ---
-static const float DEFAULT_VOLUME = 0.15;  // Beeps: medium
-static const float DEFAULT_KEY_LED = 1.0;  // LED: high
+static const float DEFAULT_VOLUME = 0.15;  // Volume: medium
+static const float DEFAULT_LED_LEVEL = 1.0;  // LED level: high
+static const int DEFAULT_BEEPS = 3;        // whose keying beeps: 0 off, 1 others, 2 me, 3 both
+static const int DEFAULT_LED = 3;          // whose keying lights the LEDs, same values
 static const float DEFAULT_SPEED = 1.0;    // see Morse timing
 static const int DEFAULT_EXTRAS = 2;       // footer line: 0 off, 1 mnemonics, 2 stats
+static const bool DEFAULT_RADIO = true;   // off is practice mode
 static const bool DEFAULT_CHART = false;   // Morse chart on the main screen
 
 // --- Morse timing (everything based on the time unit) ---
@@ -59,6 +62,44 @@ static const float FILL_RATE = (1.0 - FILL_START) / DASH_THRESHOLD_MS;
 // Colour shift once a signal becomes a dash (green -> red) or a command
 // (-> yellow), 0..1 per ms. All LEDs of the signal shift together.
 static const float COLOR_SHIFT_RATE = 2 * FILL_RATE;
+
+// --- Radio (see docs/protocol.md) ---
+// A line that has only a user's cursor goes away after this long without keying
+static const uint32_t EMPTY_LINE_MS = 5000;
+
+// --- Users ---
+// Users are letters, picked in the menu under ID. Each has a colour. Pure red is
+// left out, as it marks unreadable letters.
+struct Rgb { uint8_t r, g, b; };
+static const Rgb USER_COLORS[] = {
+  {255, 235, 0},      // A yellow
+  {70, 130, 255},     // B blue
+  {0, 240, 255},      // C cyan
+  {130, 170, 255},    // D periwinkle
+  {0, 200, 90},       // E emerald
+  {255, 60, 230},     // F fuchsia
+  {60, 255, 60},      // G green
+  {255, 110, 180},    // H hot pink
+  {130, 90, 255},     // I indigo
+  {0, 220, 160},      // J jade
+  {200, 180, 100},    // K khaki
+  {200, 160, 255},    // L lavender
+  {160, 255, 0},      // M lime green
+  {255, 140, 0},      // N orange
+  {160, 170, 40},     // O olive
+  {190, 70, 255},     // P purple
+  {130, 255, 210},    // Q aquamarine
+  {255, 160, 170},    // R rose
+  {100, 200, 255},    // S sky
+  {0, 180, 180},      // T teal
+  {60, 90, 255},      // U ultramarine
+  {225, 120, 255},    // V violet
+  {255, 255, 255},    // W white
+  {180, 190, 200},    // X silver
+  {225, 190, 60},     // Y gold
+  {215, 125, 70},     // Z copper
+};
+static const int USER_COUNT = sizeof(USER_COLORS) / sizeof(USER_COLORS[0]);
 
 // --- Key ---
 // How often onKeyHeld() runs while the key is down
