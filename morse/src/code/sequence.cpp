@@ -1,6 +1,6 @@
-#include "sequence.h"
-#include "matrix.h"
-#include "settings.h"
+#include "code/sequence.h"
+#include "drivers/matrix.h"
+#include "config/settings.h"
 
 static int row, col;
 static int wraps;

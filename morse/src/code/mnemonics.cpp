@@ -1,4 +1,4 @@
-#include "mnemonics.h"
+#include "code/mnemonics.h"
 #include <string.h>
 
 struct Mnemonic {

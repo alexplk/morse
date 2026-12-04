@@ -67,7 +67,7 @@ find_port() {
 
 compile() {
   arduino-cli compile -b "$FQBN" --build-path "$BUILD" \
-    --build-property "compiler.cpp.extra_flags=\"-I$ROOT/devices/$DEVICE\"" "$@" "$SKETCH"
+    --build-property "compiler.cpp.extra_flags=\"-I$ROOT/devices/$DEVICE\" \"-I$ROOT/$SKETCH/src\"" "$@" "$SKETCH"
 }
 
 case $ACTION in

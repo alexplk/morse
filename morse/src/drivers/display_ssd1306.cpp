@@ -1,4 +1,4 @@
-#include "display.h"
+#include "drivers/display.h"
 #ifdef DISPLAY_SSD1306
 #include <Adafruit_SSD1306.h>
 

@@ -117,7 +117,7 @@ A signal still going when its end is lost can't be shortened afterwards, so it c
 
 | File | |
 |---|---|
-| `morse/protocol.*` | message encoding |
-| `morse/link.*` | sending and receiving rules |
-| `morse/radio.h`, `radio_*.cpp` | the radio, per chip family |
+| `morse/src/link/protocol.*` | message encoding |
+| `morse/src/link/link.*` | sending and receiving rules |
+| `morse/src/drivers/radio.h`, `radio_*.cpp` | the radio, per chip family |
 | `tests/` | simulated devices with message loss; `tests/run.sh` |

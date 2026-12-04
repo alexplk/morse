@@ -1,5 +1,5 @@
 #pragma once
-#include "protocol.h"
+#include "link/protocol.h"
 
 // Both ends of the conversation: builds this device's messages from its key
 // and characters, and rebuilds every other user's from what arrives.
@@ -28,7 +28,7 @@ static const uint32_t PLAY_MIN_MS = 20;  // at any speed
 
 static const int MAX_PEERS = MAX_USER;
 static const int PLAY_QUEUE = 40;
-static const int TIMELINE = 48;  // signals kept per user
+static const int TIMELINE = 100;  // signals kept per user, enough for the one on screen
 
 // Stands in for characters that were lost on the way
 static const char CHAR_LOST = '~';

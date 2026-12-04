@@ -1,6 +1,6 @@
 #pragma once
 #include <Arduino.h>
-#include "constants.h"
+#include "config/constants.h"
 
 // Draws one Morse sequence (a letter) on the matrix, one signal per row.
 // A dot takes one LED and the next signal goes below it. A dash takes two

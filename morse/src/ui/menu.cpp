@@ -1,8 +1,8 @@
-#include "menu.h"
-#include "constants.h"
-#include "display.h"
-#include "settings.h"
-#include "terminal.h"
+#include "ui/menu.h"
+#include "config/constants.h"
+#include "drivers/display.h"
+#include "config/settings.h"
+#include "ui/terminal.h"
 
 struct Option {
   const char *name;
@@ -35,6 +35,7 @@ static const Option SPEEDS[] = {
 };
 static const Option EXTRAS[] = {
   {"Off", "off", EXTRAS_OFF}, {"Mnemonics", "mnemonics", EXTRAS_MNEMONICS}, {"Stats", "stats", EXTRAS_STATS},
+  {"Timeline", "timeline", EXTRAS_TIMELINE},
 };
 
 enum MainItem {
@@ -80,7 +81,7 @@ static const OptionPage OPTION_PAGES[] = {
   {MAIN_LED, "LED", WHOS, 4, [] { return (float)settings.led; },
    [](float v) { settingsSetLed((Who)lroundf(v)); }},
   {MAIN_LED_LEVEL, "LED level", LEVELS, 3, [] { return settings.ledLevel; }, settingsSetLedLevel},
-  {MAIN_EXTRAS, "Extras", EXTRAS, 3, [] { return (float)settings.extras; },
+  {MAIN_EXTRAS, "Extras", EXTRAS, 4, [] { return (float)settings.extras; },
    [](float v) { settingsSetExtras((Extras)lroundf(v)); }},
   {MAIN_RADIO, "Radio", ON_OFF, 2, [] { return settings.radio ? 1.0f : 0.0f; },
    [](float v) { settingsSetRadio(v > 0.5f); }},
@@ -201,13 +202,18 @@ void menuOpen(bool conflict) {
   draw();
 }
 
-MenuResult menuInput(Signal s) {
+MenuResult menuInput(Action a) {
   int n = itemCount();
-  if (s == DOT) cursor = (cursor + 1) % n;
-  else if (s == DASH) cursor = (cursor + n - 1) % n;
-  else {
+  if (a == ACT_NEXT) cursor = (cursor + 1) % n;
+  else if (a == ACT_PREV) cursor = (cursor + n - 1) % n;
+  else if (a == ACT_BACK) {
+    if (page == MAIN) return MENU_CLOSED;
+    showPage(MAIN, mainIndex(opts->item));
+  } else if (a == ACT_SELECT) {
     MenuResult result = select();
     if (result != MENU_OPEN) return result;
+  } else {
+    return MENU_OPEN;
   }
   draw();
   return MENU_OPEN;

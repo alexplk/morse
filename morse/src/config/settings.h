@@ -4,7 +4,7 @@
 // User settings, saved to flash, and the timings derived from them
 
 // What the footer line shows
-enum Extras { EXTRAS_OFF, EXTRAS_MNEMONICS, EXTRAS_STATS };
+enum Extras { EXTRAS_OFF, EXTRAS_MNEMONICS, EXTRAS_STATS, EXTRAS_TIMELINE };
 
 // Whose keying something responds to
 enum Who { WHO_OFF = 0, WHO_OTHERS = 1, WHO_ME = 2, WHO_BOTH = 3 };

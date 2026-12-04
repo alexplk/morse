@@ -1,5 +1,5 @@
-#include "settings.h"
-#include "constants.h"
+#include "config/settings.h"
+#include "config/constants.h"
 #include <Preferences.h>
 
 Settings settings;
@@ -46,7 +46,7 @@ void settingsBegin() {
   int extras = DEFAULT_EXTRAS;
   if (prefs.isKey("stats")) extras = prefs.getBool("stats") ? EXTRAS_STATS : EXTRAS_OFF;
   extras = prefs.getUChar("extras", extras);
-  settings.extras = extras <= EXTRAS_STATS ? (Extras)extras : (Extras)DEFAULT_EXTRAS;
+  settings.extras = extras <= EXTRAS_TIMELINE ? (Extras)extras : (Extras)DEFAULT_EXTRAS;
   settings.radio = prefs.getBool("radio", DEFAULT_RADIO);
   settings.chart = prefs.getBool("chart", DEFAULT_CHART);
   if (!(settings.speed > 0)) settings.speed = DEFAULT_SPEED;

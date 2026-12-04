@@ -1,4 +1,4 @@
-#include "morse_code.h"
+#include "code/morse_code.h"
 #include <ctype.h>
 #include <string.h>
 

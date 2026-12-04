@@ -1,5 +1,6 @@
 #pragma once
 #include <Arduino.h>
+#include "drivers/key_pins.h"
 
 // ELEGOO ESP32 dev board (ESP-WROOM-32, 30 pins) on a breadboard: SPI OLED
 // and one button.
@@ -39,8 +40,11 @@ static const int CHART_DASH_W = 3, CHART_DOT_W = 1;
 #define ONBOARD_LED_RGB 0
 #define ONBOARD_LED_PIN 2  // usual place for the blue LED, HIGH = on
 
-// --- Keys, LOW when pressed ---
-#define MAIN_KEY_PIN    4  // breadboard button to GND, board label D4
-#define ONBOARD_KEY_PIN 0  // the board's BOOT button, a second key
+// --- Keys, LOW when pressed (see controls.h) ---
+#define CONTROLS_TWO_KEYS 0
+static const KeyPin KEYS[] = {
+  {4, KEY_PRIMARY, 1.0},  // breadboard button to GND, board label D4
+  {0, KEY_PRIMARY, 1.0},  // the board's BOOT button, the same key
+};
 // Bare buttons bounce more than the Axiometa module
 static const uint32_t DEBOUNCE_MS = 15;

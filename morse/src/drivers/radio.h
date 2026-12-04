@@ -1,6 +1,6 @@
 #pragma once
 #include <Arduino.h>
-#include "protocol.h"
+#include "link/protocol.h"
 
 // Broadcasts messages over Bluetooth LE and listens for everyone else's.
 // Each chip family has its own radio_*.cpp.

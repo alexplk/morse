@@ -38,7 +38,7 @@ static const float DEFAULT_LED_LEVEL = 1.0;  // LED level: high
 static const int DEFAULT_BEEPS = 3;        // whose keying beeps: 0 off, 1 others, 2 me, 3 both
 static const int DEFAULT_LED = 3;          // whose keying lights the LEDs, same values
 static const float DEFAULT_SPEED = 1.0;    // see Morse timing
-static const int DEFAULT_EXTRAS = 2;       // footer line: 0 off, 1 mnemonics, 2 stats
+static const int DEFAULT_EXTRAS = 2;       // footer line: 0 off, 1 mnemonics, 2 stats, 3 timeline
 static const bool DEFAULT_RADIO = true;   // off is practice mode
 static const bool DEFAULT_CHART = false;   // Morse chart on the main screen
 
@@ -75,6 +75,8 @@ static const int HISTORY_CHARS = 4000;
 static const uint32_t HISTORY_SAVE_MS = 4000;
 // Rows each step scrolls while reading back
 static const int READ_SCROLL_ROWS = 3;
+// Time across the width of the screen in the footer's timeline
+static const uint32_t TIMELINE_MS = 5000;
 
 // --- Radio (see docs/protocol.md) ---
 // A line that has only a user's cursor goes away after this long without keying
@@ -114,6 +116,8 @@ static const Rgb USER_COLORS[] = {
 };
 static const int USER_COUNT = sizeof(USER_COLORS) / sizeof(USER_COLORS[0]);
 
-// --- Key ---
-// How often onKeyHeld() runs while the key is down
+// --- Keys ---
+// How often the primary key's hold is checked while it's down
 static const uint32_t KEY_TICK_MS = 10;
+// A press this long is a long press, on devices with two keys (see controls.h)
+static const uint32_t LONG_PRESS_MS = 500;

@@ -1,5 +1,5 @@
 // Two or three devices talking over a simulated radio. Run: tests/run.sh
-#include "../morse/link.h"
+#include "link/link.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

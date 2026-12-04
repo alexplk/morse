@@ -1,6 +1,6 @@
-#include "chart.h"
-#include "display.h"
-#include "morse_code.h"
+#include "ui/chart.h"
+#include "drivers/display.h"
+#include "code/morse_code.h"
 
 // Column-major; the layout sizes are in device.h
 static const int ROWS = (26 + CHART_COLS - 1) / CHART_COLS;

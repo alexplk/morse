@@ -1,6 +1,6 @@
-#include "matrix.h"
+#include "drivers/matrix.h"
 #include "device.h"
-#include "constants.h"
+#include "config/constants.h"
 
 // Without a matrix (HAS_MATRIX 0) only the screen mirror is kept
 

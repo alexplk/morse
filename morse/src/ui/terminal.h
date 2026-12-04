@@ -5,11 +5,12 @@
 // Morse chart (Chart setting: console one line, chart below, no footer).
 //
 // Every user, this device's included, has their own lines, in their colour, with
-// their letter in a box in the margin beside the first row. With the Radio
-// setting off there's no margin. A line stays open until its user's line break,
-// so people keying at the same time don't mix. This device's line is
-// at the bottom while it's being keyed, with the cursor, a live copy of the 5x5
-// LED matrix; other lines move below finished ones as they're added to.
+// their letter in a box in the margin beside the first row: filled, or an
+// outline for this device's. With the Radio setting off there's no margin. A
+// line stays open until its user's line break, so people keying at the same time
+// don't mix. This device's line is at the bottom while it's being keyed, with the
+// cursor, a live copy of the 5x5 LED matrix; other lines move below finished ones
+// as they're added to.
 // Others' cursors are blocks that light while their key is down.
 //
 // A line being keyed is large. Once finished it turns small, LARGE_TEXT_MS after

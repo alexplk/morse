@@ -1,12 +1,13 @@
-#include "terminal.h"
-#include "constants.h"
-#include "display.h"
-#include "settings.h"
-#include "chart.h"
-#include "matrix.h"
-#include "protocol.h"
-#include "link.h"
-#include "storage.h"
+#include "ui/terminal.h"
+#include "config/constants.h"
+#include "drivers/display.h"
+#include "config/settings.h"
+#include "ui/chart.h"
+#include "drivers/matrix.h"
+#include "link/protocol.h"
+#include "link/link.h"
+#include "drivers/storage.h"
+#include "ui/timeline.h"
 #include <algorithm>
 
 static const int SCREEN_W = DISPLAY_W, SCREEN_H = DISPLAY_H;
@@ -88,6 +89,9 @@ static bool readEnd = true;
 
 // The chart takes all the space below the console, so it hides the footer
 static bool footerShown() { return settings.extras != EXTRAS_OFF && !settings.chart; }
+
+// A message in the footer goes before the timeline
+static bool timelineShown() { return footerShown() && settings.extras == EXTRAS_TIMELINE && !footer[0]; }
 
 static int me() { return settings.userId; }
 
@@ -331,8 +335,14 @@ static void drawCursor() {
 
 static void drawTag(int x, int y, int user, const Style &st) {
   y += st.tagDy;
-  canvas.fillRect(x, y, TAG_W, 7 + 2 * st.tagPad, userColor(user));
-  canvas.drawChar(x + TAG_PAD, y + st.tagPad, userLetter(user), 0, 0, 1);
+  uint16_t color = userColor(user), letter = 0;
+  if (user == me()) {  // ours is an outline
+    canvas.drawRect(x, y, TAG_W, 7 + 2 * st.tagPad, color);
+    letter = color;
+  } else {
+    canvas.fillRect(x, y, TAG_W, 7 + 2 * st.tagPad, color);
+  }
+  canvas.drawChar(x + TAG_PAD, y + st.tagPad, userLetter(user), letter, letter, 1);
 }
 
 static void drawText(int x, int y, int user, char c, const Style &st) {
@@ -507,8 +517,25 @@ static void updateSizes() {
   }
 }
 
+static void drawFooter() {
+  if (timelineShown()) {
+    // All but the top row, so it's clear of the text
+    timelineDraw(SCREEN_H - FOOTER_H + 1, FOOTER_H - 1);
+    return;
+  }
+  // Too wide: keep the end in view and let the start run off the left edge
+  int w = (int)strlen(footer) * FOOTER_CHAR_W - FOOTER_TEXT_SIZE;  // without the last gap
+  int x = footerLeft && w <= SCREEN_W - 2 ? 1 : SCREEN_W - 2 - w;
+  int y = SCREEN_H - 8 * FOOTER_TEXT_SIZE - 1;
+  const uint16_t grey = col(140, 140, 140);
+  for (const char *p = footer; *p; p++, x += FOOTER_CHAR_W) {
+    canvas.drawChar(x, y, *p, grey, grey, FOOTER_TEXT_SIZE);
+  }
+}
+
 // Full redraw when content changed; otherwise just the cursor when the
-// matrix changed, which is fast enough to follow every animation step
+// matrix changed, which is fast enough to follow every animation step, and the
+// timeline when it moves
 void termRefresh() {
   dropEmptyLines();
   updateSizes();
@@ -517,6 +544,11 @@ void termRefresh() {
     if (matrixChanged && cursorShown) {
       drawCursor();
       displayPushRect(cursorX, cursorY, 5 * cursorBlock, 5 * cursorBlock);
+    }
+    if (timelineShown() && timelineDue()) {
+      canvas.fillRect(0, SCREEN_H - FOOTER_H, SCREEN_W, FOOTER_H, 0);
+      drawFooter();
+      displayPushRect(0, SCREEN_H - FOOTER_H, SCREEN_W, FOOTER_H);
     }
     return;
   }
@@ -532,17 +564,7 @@ void termRefresh() {
   }
   drawCursor();
 
-  if (footerShown()) {
-    // Too wide: keep the end in view and let the start run off the left edge
-    int w = (int)strlen(footer) * FOOTER_CHAR_W - FOOTER_TEXT_SIZE;  // without the last gap
-    int x = footerLeft && w <= SCREEN_W - 2 ? 1 : SCREEN_W - 2 - w;
-    int y = SCREEN_H - 8 * FOOTER_TEXT_SIZE - 1;
-    const uint16_t grey = col(140, 140, 140);
-    for (const char *p = footer; *p; p++, x += FOOTER_CHAR_W) {
-      canvas.drawChar(x, y, *p, grey, grey, FOOTER_TEXT_SIZE);
-    }
-  }
-
+  if (footerShown()) drawFooter();
   displayPush();
 }
 

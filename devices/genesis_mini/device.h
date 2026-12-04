@@ -1,10 +1,10 @@
 #pragma once
 #include <Arduino.h>
+#include "drivers/key_pins.h"
 
 // Axiometa Genesis Mini (ESP32-S3-Mini-N4R2) with AX22 modules
 
 #define HAS_MATRIX  1
-#define HAS_KEY_LED 1
 #define HAS_BUZZER  1
 #define HAS_ONBOARD_LED 1
 
@@ -42,13 +42,29 @@ static const uint8_t MATRIX_MAX_BRIGHTNESS = 30;
 // the strip starts at R5C5 and runs right to left, bottom row first.
 static inline int matrixIndex(int row, int col) { return (5 - row) * 5 + (5 - col); }
 
-// --- Keys, LOW when pressed ---
-// P3: tactile LED button (AX22-0050), with its own pull-up and RC debounce. Optional.
-#define MAIN_KEY_PIN P3_IO1
-#define KEY_LED_PIN  P3_IO2  // HIGH = on
-// Onboard user button, a second key
-#define ONBOARD_KEY_PIN USER_BUTTON
-// The module filters bounce in hardware (1ms RC); this catches anything left
+// --- Keys, LOW when pressed (see controls.h) ---
+// The key module on P3: 1 = Two Pad (AX22-0017), 0 = Tactile LED Button
+// (AX22-0050). Either has its own pull-ups and 1ms RC debounce. Optional: the
+// onboard user button is the primary key as well, silently.
+#define KEY_MODULE_TWO_PAD 1
+#if KEY_MODULE_TWO_PAD
+#define HAS_KEY_LED 0
+#define CONTROLS_TWO_KEYS 1
+static const KeyPin KEYS[] = {
+  {P3_IO1, KEY_PRIMARY, 1.0},    // B1, the right pad; swap the pins if it's B2
+  {P3_IO2, KEY_SECONDARY, 0.0},  // B2, the left pad
+  {USER_BUTTON, KEY_PRIMARY, 0.0},
+};
+#else
+#define HAS_KEY_LED 1
+#define KEY_LED_PIN P3_IO2  // HIGH = on
+#define CONTROLS_TWO_KEYS 0
+static const KeyPin KEYS[] = {
+  {P3_IO1, KEY_PRIMARY, 1.0},
+  {USER_BUTTON, KEY_PRIMARY, 0.0},
+};
+#endif
+// The module filters bounce; this catches anything left
 static const uint32_t DEBOUNCE_MS = 10;
 
 // --- Onboard LED, shows signals along with the key LED ---
@@ -59,7 +75,6 @@ static const uint8_t ONBOARD_LED_MAX = 60;  // 0..255, what the LED setting's fu
 // --- Buzzer: P4, passive ---
 #define BUZZER_PIN P4_IO1
 static const uint32_t TONE_HZ = 440;  // buzzer resonance is ~2700
-// Per-key volume, 0..1, multiplied by the Beeps setting (perceived loudness)
-static const float VOLUME_MAIN_KEY = 1.0;
-static const float VOLUME_ONBOARD_KEY = 0.0;
-static const float VOLUME_OTHERS = 1.0;  // other users' keying, by radio
+// Volume of other users' keying, by radio, 0..1 times the Volume setting.
+// Each key's own is in KEYS.
+static const float VOLUME_OTHERS = 1.0;

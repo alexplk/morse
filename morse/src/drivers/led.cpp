@@ -1,6 +1,6 @@
-#include "led.h"
+#include "drivers/led.h"
 #include "device.h"
-#include "constants.h"
+#include "config/constants.h"
 
 // PWM on its own timers, away from the buzzer (channels 0-1)
 static const uint8_t KEY_CHANNEL = 2;

@@ -1,6 +1,6 @@
-#include "sound.h"
+#include "drivers/sound.h"
 #include "device.h"
-#include "constants.h"
+#include "config/constants.h"
 
 #if HAS_BUZZER
 

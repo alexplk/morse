@@ -1,9 +1,17 @@
 // Morse code trainer, for the devices in devices/ (build with ./build.sh).
-// device.h sets the pins, the screen and which parts a device has; anything
-// about the matrix, buzzer or key LED is skipped where there isn't one, but
-// the matrix always has a copy on screen as the console cursor.
+// device.h picks the parts a device has and their pins, and its control
+// scheme. The code is in src/:
+//   drivers/  one per kind of part: screen, matrix, keys, buzzer, LEDs, radio,
+//             flash; parts a device doesn't have are skipped, but the matrix
+//             always has a copy on screen as the console cursor
+//   input/    gestures from the keys, and what they do on each screen
+//   code/     Morse code, and how signals are drawn on the matrix
+//   link/     the radio protocol, with no Arduino code so tests/ can run it
+//   ui/       the screens
+//   config/   constants.h and the saved settings
 //
-// Key down starts a beep (Volume setting times per-key volume in device.h)
+// The primary key keys Morse (input/controls.h has the rest of the controls).
+// Key down starts a beep (Volume setting times the key's volume in device.h)
 // and the signal LEDs. The Beeps and LED settings pick whose keying does that:
 // this device's, other users', or both. Each signal is drawn live on the matrix as it's
 // held (see sequence.h): green dot filling up, turning into a red two-LED dash
@@ -16,19 +24,18 @@
 //               (BLINK_WORD_GAP)
 //   line break  next character starts a new line, R5C1 blinks white
 //               (BLINK_LINE_BREAK)
-// The screen footer (Extras setting) shows either a mnemonic for the letter
-// being keyed, updated live and kept until the next letter, or the last press
-// duration as units x unit length, then total ms. With the Chart
-// setting on, the console is one line and a Morse chart fills the rest,
-// greying letters that don't match the signals keyed so far. A command opens
-// the menu.
+// The screen footer (Extras setting) shows a mnemonic for the letter
+// being keyed, updated live and kept until the next letter, the last press
+// duration as units x unit length, then total ms, or everyone's signals as they
+// scroll by (see timeline.h). With the Chart setting on, the console is one line
+// and a Morse chart fills the rest, greying letters that don't match the signals
+// keyed so far. A command opens the menu.
 //
-// Menu mode (see menu.h): every signal acts on release, so each one is drawn
-// on row 1 and there are no gaps.
+// Menu mode (see menu.h). With one key, menu input is Morse: every signal acts
+// on release, so each one is drawn on row 1 and there are no gaps.
 //
-// Read mode, from the menu: past messages. A tap scrolls up READ_SCROLL_ROWS, a
-// hold scrolls down as many every dash threshold. A hold that starts at the end
-// goes back to text mode instead. There's no beep.
+// Read mode, from the menu: past messages, scrolled READ_SCROLL_ROWS at a time.
+// Holding the primary key keeps scrolling down. There's no beep.
 //
 // All unit-based times are scaled by the speed setting (see settings.h).
 // Keying and text go out by radio as they happen, and other users' show up in
@@ -36,40 +43,39 @@
 // turns all that off, for practice.
 //
 // At boot the matrix blinks BOOT_GREETING in Morse on R1C1.
-// The main key is optional; the onboard button works on its own.
+// Key modules are optional; the onboard button is the primary key as well.
 
 #include "device.h"
-#include "constants.h"
-#include "settings.h"
-#include "display.h"
-#include "matrix.h"
-#include "button.h"
-#include "sound.h"
-#include "led.h"
-#include "protocol.h"
-#include "link.h"
-#include "radio.h"
-#include "sequence.h"
-#include "morse_code.h"
-#include "storage.h"
-#include "terminal.h"
-#include "mnemonics.h"
-#include "menu.h"
+#include "config/constants.h"
+#include "config/settings.h"
+#include "drivers/display.h"
+#include "drivers/matrix.h"
+#include "input/gesture.h"
+#include "input/controls.h"
+#include "drivers/sound.h"
+#include "drivers/led.h"
+#include "link/protocol.h"
+#include "link/link.h"
+#include "drivers/radio.h"
+#include "code/sequence.h"
+#include "code/morse_code.h"
+#include "drivers/storage.h"
+#include "ui/terminal.h"
+#include "ui/timeline.h"
+#include "code/mnemonics.h"
+#include "ui/menu.h"
 
 enum Mode { TEXT, MENU, READ };
 static Mode mode = TEXT;
 
+// The primary key's press, while it belongs to the screen it started on
+static bool pressing;
 static uint32_t nextTickMs;  // held time at which onKeyHeld() next runs
 static bool keyedOn;         // this device's key, as shown by beep and LEDs
 static float keyedVolume;    // its beep loudness, 0 = silent
 static bool keySent;         // the signal being keyed goes out by radio
 static uint32_t keyDownAt;
 static bool commandAllowed;  // the signal being keyed may become a command
-static bool ignoreKey;       // the rest of this press does nothing
-
-// Hold in read mode
-static bool readExit;          // started at the end, so it exits
-static uint32_t nextScrollMs;  // held time at which it next acts
 
 // Letter in progress
 static bool inLetter = false;
@@ -103,117 +109,86 @@ static void showMnemonic(Signal held) {
   termFooter(phrase ? phrase : "", true);
 }
 
+// Every screen shown gets a new number. A key's press acts only on the screen
+// it started on.
+static uint8_t screen;
+static uint8_t pressScreen[KEY_COUNT];
+
+// The rest of the primary key's press does nothing
+static void dropPress() {
+  pressing = keyedOn = false;
+}
+
+static void newScreen(Mode m) {
+  dropPress();
+  mode = m;
+  screen++;
+}
+
 static void openMenu() {
-  mode = MENU;
+  newScreen(MENU);
   termFooter("");
   inLetter = false;
   termKeyCancel(settings.userId);
   termChartPrefix("");
+  seqStart();
   spaced = lineBroken = true;  // drop gaps still pending from text mode
   Serial.println("menu");
   menuOpen(radioLink.conflict(millis()));
 }
 
 static void showText() {
-  mode = TEXT;
+  newScreen(TEXT);
   seqStart();  // clear the matrix
   termRedraw();
   Serial.println("text");
 }
 
 static void showRead() {
-  mode = READ;
+  newScreen(READ);
   seqStart();
   termReadOpen();
   Serial.println("read");
 }
 
-// A hold in read mode, however long so far
-static void readHold(uint32_t heldMs) {
-  for (; mode == READ && heldMs >= nextScrollMs; nextScrollMs += timing.dash) {
-    if (readExit) {
-      ignoreKey = true;
-      keyedOn = false;
-      showText();
-    } else {
-      termReadScroll(READ_SCROLL_ROWS);
-    }
-  }
-}
-
-// Beep loudness for the key being pressed, 0 = silent
-static float keyVolume() {
+// Beep loudness for the primary key, 0 = silent
+static float beepVolume() {
 #if HAS_BUZZER
-  return (settings.beeps & WHO_ME ? settings.volume : 0) * (buttonMainHeld() ? VOLUME_MAIN_KEY : VOLUME_ONBOARD_KEY);
+  return (settings.beeps & WHO_ME ? settings.volume : 0) * keyVolume(KEY_PRIMARY);
 #else
   return 0;
 #endif
 }
 
-static void onKeyDown() {
-  ignoreKey = false;
-  keyedOn = true;
-  keyedVolume = mode == READ ? 0 : keyVolume();
-  keyDownAt = millis() - buttonHeldMs();
-  keySent = mode == TEXT && settings.radio;
-  if (keySent) radioLink.key(true, keyDownAt);
-  Serial.println("key down");
+// --- Main screen: the primary key keys Morse ---
 
-  if (mode == MENU) {
-    // Menu signals act on release, so each one starts fresh on row 1
-    commandAllowed = true;
+static void textKeyDown() {
+  keySent = settings.radio;
+  if (keySent) radioLink.key(true, keyDownAt);
+  timelineKey(true, keyDownAt);
+  termKey(settings.userId, true);
+  if (settings.extras == EXTRAS_STATS) termFooter("");
+  commandAllowed = !inLetter;
+  if (commandAllowed) {
+    inLetter = true;
+    patternLen = 0;
     seqStart();
-  } else if (mode == READ) {
-    commandAllowed = false;
-    seqStart();
-    readExit = termReadAtEnd();
-    nextScrollMs = timing.dash;
-  } else {
-    termKey(settings.userId, true);
-    if (settings.extras == EXTRAS_STATS) termFooter("");
-    commandAllowed = !inLetter;
-    if (commandAllowed) {
-      inLetter = true;
-      patternLen = 0;
-      seqStart();
-    }
-    showMnemonic(DOT);
   }
+  showMnemonic(DOT);
   seqDrawHeld(0, commandAllowed);
 }
 
-// Runs every KEY_TICK_MS while the key is down. UI updates go here.
-static void onKeyHeld(uint32_t heldMs) {
-  if (ignoreKey) return;
-  if (mode == READ) readHold(heldMs);
-  if (ignoreKey) return;
-  seqDrawHeld(heldMs, commandAllowed);
-  if (mode == TEXT) showMnemonic(classify(heldMs, commandAllowed));
+// The key's signal ends at `at`, sent and shown as it was
+static void textKeyEnd(uint32_t at) {
+  if (keySent) radioLink.key(false, at);
+  timelineKey(false, at);
 }
 
-static void onKeyUp(uint32_t heldMs) {
-  keyedOn = false;
-  if (ignoreKey) return;
-  if (keySent) radioLink.key(false, keyDownAt + heldMs);
+static void textKeyUp(uint32_t heldMs) {
+  textKeyEnd(keyDownAt + heldMs);
   Signal s = classify(heldMs, commandAllowed);
   seqCommit(s);
-  Serial.printf("press %lu ms\n", heldMs);
-
-  if (mode == MENU) {
-    MenuResult result = menuInput(s);
-    if (result == MENU_CLOSED) showText();
-    if (result == MENU_READ) showRead();
-    return;
-  }
-
-  if (mode == READ) {
-    if (s == DOT) termReadScroll(-READ_SCROLL_ROWS);
-    else readHold(heldMs);
-    return;
-  }
-
   termKey(settings.userId, false);
-
   if (s == COMMAND) {
     openMenu();
     return;
@@ -230,11 +205,109 @@ static void onKeyUp(uint32_t heldMs) {
   if (settings.extras == EXTRAS_MNEMONICS) {
     const char *phrase = mnemonicFor(pattern);
     termFooter(phrase ? phrase : "", true);
-  } else {
+  } else if (settings.extras == EXTRAS_STATS) {
     char text[32];
     snprintf(text, sizeof(text), "%.1f x %lu ms   %lu ms", (float)heldMs / timing.unit, timing.unit, heldMs);
     termFooter(text);
   }
+}
+
+static void textGesture(const Gesture &g) {
+  if (controlsText(g) == ACT_MENU) openMenu();
+}
+
+// --- Menu ---
+
+static void menuGesture(const Gesture &g) {
+  MenuResult result = menuInput(controlsMenu(g));
+  if (result == MENU_CLOSED) showText();
+  if (result == MENU_READ) showRead();
+}
+
+// --- Reading ---
+
+static bool readExit;          // the hold started at the end, so it exits
+static uint32_t nextScrollMs;  // held time at which it next acts
+
+static void readKeyDown() {
+  readExit = CONTROLS_READ_HOLD_EXITS && termReadAtEnd();
+  nextScrollMs = controlsReadRepeatMs();
+}
+
+static void readHeld(uint32_t heldMs) {
+  for (; mode == READ && pressing && heldMs >= nextScrollMs; nextScrollMs += timing.dash) {
+    if (readExit) showText();
+    else termReadScroll(READ_SCROLL_ROWS);
+  }
+}
+
+static void readGesture(const Gesture &g) {
+  switch (controlsRead(g)) {
+    case ACT_NEXT: termReadScroll(READ_SCROLL_ROWS); break;
+    case ACT_PREV: termReadScroll(-READ_SCROLL_ROWS); break;
+    case ACT_BACK: showText(); break;
+    default: break;
+  }
+}
+
+// --- The primary key, on every screen ---
+
+static void onKeyDown() {
+  pressing = keyedOn = true;
+  keyedVolume = mode == READ ? 0 : beepVolume();
+  keyDownAt = millis() - keyHeldMs(KEY_PRIMARY);
+  nextTickMs = KEY_TICK_MS;
+  Serial.println("key down");
+  if (mode == TEXT) {
+    textKeyDown();
+  } else if (mode == MENU && CONTROLS_MENU_SIGNALS) {
+    // Menu signals act on release, so each one starts fresh on row 1
+    commandAllowed = true;
+    seqStart();
+    seqDrawHeld(0, true);
+  } else if (mode == READ) {
+    readKeyDown();
+  }
+}
+
+// Runs every KEY_TICK_MS while the key is down. UI updates go here.
+static void onKeyHeld(uint32_t heldMs) {
+  if (mode == TEXT) {
+    seqDrawHeld(heldMs, commandAllowed);
+    showMnemonic(classify(heldMs, commandAllowed));
+  } else if (mode == MENU && CONTROLS_MENU_SIGNALS) {
+    seqDrawHeld(heldMs, true);
+  } else if (mode == READ) {
+    readHeld(heldMs);
+  }
+}
+
+static void onKeyUp(uint32_t heldMs) {
+  pressing = keyedOn = false;
+  Serial.printf("press %lu ms\n", heldMs);
+  if (mode == TEXT) textKeyUp(heldMs);
+  else if (mode == MENU && CONTROLS_MENU_SIGNALS) seqCommit(classify(heldMs, true));
+}
+
+static void onGesture(const Gesture &g) {
+  Key k = g.key;
+  if (g.type == GESTURE_DOWN || g.type == GESTURE_BOTH) pressScreen[k] = screen;
+  else if (pressScreen[k] != screen) return;
+
+  // Both keys: a signal being keyed stops here and doesn't count
+  if (g.type == GESTURE_BOTH && pressing) {
+    if (mode == TEXT) textKeyEnd(millis());
+    dropPress();
+  }
+
+  Mode shown = mode;
+  if (k == KEY_PRIMARY && g.type == GESTURE_DOWN) onKeyDown();
+  if (k == KEY_PRIMARY && g.type == GESTURE_UP && pressing) onKeyUp(g.ms);
+  if (mode != shown) return;
+
+  if (mode == TEXT) textGesture(g);
+  else if (mode == MENU) menuGesture(g);
+  else readGesture(g);
 }
 
 static void onLetterEnd() {
@@ -254,7 +327,7 @@ static void blink(int row, int col) {
 
 // Gaps in order of length; each fires once per silence
 static void checkSilence() {
-  if (buttonDown()) return;
+  if (keyDown(KEY_PRIMARY)) return;
   uint32_t quiet = millis() - releasedAt;
   if (inLetter && quiet >= timing.letterGap) onLetterEnd();
   if (!spaced && quiet >= timing.wordGap) {
@@ -305,6 +378,7 @@ static bool updateRadio() {
     snprintf(text, sizeof(text), "ID %c in use nearby", userLetter(settings.userId));
     termFooter(text, true);
   }
+  if (!conflict && warned && settings.extras == EXTRAS_TIMELINE) termFooter("");
   warned = conflict;
 
   bool any = false;
@@ -378,7 +452,7 @@ void setup() {
   settingsBegin();
   displayBegin();
   mxBegin();
-  buttonBegin();
+  keysBegin();
   ledBegin();
   soundBegin();
   termBegin();
@@ -388,6 +462,7 @@ void setup() {
 
   radioUser = settings.radio ? settings.userId : 0;
   radioLink.onChar = onRemoteChar;
+  timelineBegin(radioLink);
   radioLink.begin(radioUser, esp_random());
   radioListen(settings.radio);
   Serial.printf("user %c, radio %s\n", userLetter(settings.userId), settings.radio ? "on" : "off");
@@ -396,25 +471,20 @@ void setup() {
 }
 
 void loop() {
-  buttonUpdate();
-
-  if (buttonPressed()) {
-    onKeyDown();
-    nextTickMs = KEY_TICK_MS;
-  }
+  gestureUpdate();
+  Gesture g;
+  while (gestureNext(g)) onGesture(g);
 
   // Fire on 10ms boundaries of held time; if a tick runs long, skip ahead
   // rather than firing a backlog
-  if (buttonDown()) {
-    uint32_t held = buttonHeldMs();
+  if (pressing && keyDown(KEY_PRIMARY)) {
+    uint32_t held = keyHeldMs(KEY_PRIMARY);
     if (held >= nextTickMs) {
       uint32_t tick = held - held % KEY_TICK_MS;
       onKeyHeld(tick);
       nextTickMs = tick + KEY_TICK_MS;
     }
   }
-
-  if (buttonReleased()) onKeyUp(buttonPressMs());
 
   updateOutputs(updateRadio());
 
@@ -425,5 +495,5 @@ void loop() {
   } else if (mode == READ) {
     termReadRefresh();
   }
-  if (!buttonDown() && !inLetter) termSave();
+  if (!keyDown(KEY_PRIMARY) && !inLetter) termSave();
 }
