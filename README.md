@@ -44,6 +44,7 @@ With one board plugged in, the script finds its port. `remember` saves the board
 - `devices/<name>/board.conf`: the board to build for.
 - `docs/protocol.md`: the radio protocol.
 - `tests/`: protocol tests that run without a board, `tests/run.sh`.
+- `rnd/layouts/`: research into multi-key keypad layouts, with a browser app to try and compare them (`rnd/layouts/README.md`).
 
 To add a device, copy a folder in `devices/` and edit it. List its keys in `KEYS`, each as the primary or secondary key, and set `CONTROLS_TWO_KEYS` to match. A new kind of screen also needs a `morse/src/drivers/display_*.cpp`, and a new control scheme a `morse/src/input/controls_*.cpp`.
 
