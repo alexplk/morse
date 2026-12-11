@@ -11,7 +11,7 @@ npm run dev     # http://localhost:5173
 npm test        # interpreter and analyzer tests
 ```
 
-It is published to GitHub Pages at https://alexplk.github.io/morse/ from the `gh-pages` branch. To update it, build with the Pages base path and push `dist/` to that branch:
+The built app is kept on the `gh-pages` branch for GitHub Pages, served at https://alexplk.github.io/morse/ once Pages is enabled for the repo (a private repo needs a paid plan). To update it, build with the Pages base path and push `dist/` to that branch:
 
 ```sh
 npm run build:pages
