@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { canExpire, expire, initialState, run, step } from './interpreter';
 import { analyzeText, bestGesture, tapGestures } from './analyze';
 import { DEFAULT_EFFORT, pressCost } from './effort';
-import { complexity } from './complexity';
+import { complexity, RULES } from './complexity';
 import { chordInversions1, dotDashCommit1, dotDashDoubleLast1, dotDashDoubleAll, dotDashDoubleFirst1, dotDashShift1, threeKeyBaseline } from '../layouts/builtin';
 import type { GestureEvent, KeyEvent, LayoutConfig } from './types';
 
@@ -219,14 +219,26 @@ describe('complexity', () => {
   });
 
   it('easy rolls cost nothing', () => {
-    const d = (events: GestureEvent[]) => Math.round(complexity(dotDashDoubleLast1, events).score * 100);
-    // dot-dash-double-last-1: ·– ⏎⏎ –· on top, · ⏎ – below
+    // The default rules, on dot-dash-double-last-1's keys: ·– ⏎⏎ –· on top, · ⏎ – below
+    const d = (events: GestureEvent[]) => Math.round(complexity(dotDashDoubleLast1, events, RULES).score * 100);
     const PAIR = 'r1c1', DBL = 'r1c2', RPAIR = 'r1c3', D = 'r2c1', C = 'r2c2', H = 'r2c3';
     expect(d(tap(RPAIR, D, DBL))).toBe(100); // C3 → ⏎⏎ → C1, one motion
     expect(d(tap(H, PAIR, C))).toBe(100); // – ·– ⏎ = K
     expect(d(tap(D, RPAIR, D, C))).toBe(90); // roll, then a third stroke
     expect(d(tap(D, D, DBL))).toBe(90); // same key; the rolled commit is free
     expect(d(tap(D, H, D, C))).toBe(90); // only two symbol keys per roll
+  });
+
+  it('dot-dash-double-last-1 scores from one stroke', () => {
+    const d = (events: GestureEvent[]) => Math.round(complexity(dotDashDoubleLast1, events).score * 100);
+    const PAIR = 'r1c1', DBL = 'r1c2', RPAIR = 'r1c3', D = 'r2c1', C = 'r2c2', H = 'r2c3';
+    expect(d(tap(D, C))).toBe(100); // E: one stroke, commit rolled in
+    expect(d(tap(H, D, DBL))).toBe(100); // D: – ⏎⏎ · rolled along the row
+    expect(d(tap(D, D, DBL))).toBe(90); // S: an extra stroke, same key
+    expect(d(tap(PAIR, D, DBL))).toBe(80); // L: an extra stroke, same column
+    expect(d(tap(RPAIR, D, DBL))).toBe(100); // C3 → ⏎⏎ → C1 across rows
+    expect(d(tap(D, H, D, C))).toBe(90); // roll, then an extra stroke
+    expect(complexity(dotDashDoubleLast1, tap(H, D, DBL)).rolled).toEqual([false, true, true]);
   });
 });
 

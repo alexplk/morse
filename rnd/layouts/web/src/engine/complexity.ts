@@ -4,13 +4,33 @@
 import type { GestureEvent, LayoutConfig } from './types';
 import { isWait, keyById } from './interpreter';
 
-export const RULES = {
+export interface Rules {
+  point: number;
+  freeKeys: number;
+  extraKey: number;
+  extraKeyStacks: boolean;
+  held: number;
+  sameKey: number;
+  rowSameCol: number;
+  rowOtherCol: number;
+  rollCols: [number, number];
+  rollSameRow: boolean;
+  rolledCommit: boolean;
+}
+
+/** The default rules. A layout can change some of them with its `scoring` field. */
+export const RULES: Rules = {
   /** Score taken off per deduction point. */
   point: 0.1,
   /** Strokes that come free: the shortest letters (E, T) take two. */
   freeKeys: 2,
   /** Each stroke after the free ones. */
   extraKey: 1,
+  /**
+   * true: extraKey adds to the stroke's other deductions. false: the stroke costs
+   * extraKey or its other deductions, whichever is more.
+   */
+  extraKeyStacks: true,
   /** Pressed while another key is still held down (counts as an extra shift press). */
   held: 1,
   /** The same key pressed twice in a row. */
@@ -24,10 +44,13 @@ export const RULES = {
   // Easy rolls: these presses join the previous stroke, so they cost nothing and
   // don't count towards freeKeys / extraKey.
   /**
-   * Outer columns rolled across rows: one key from each, in different rows
-   * (R1C3 → R2C1, R2C1 → R1C3, ...), is one motion.
+   * Gap rolls: the outer columns, one key from each, in different rows (R1C3 → R2C1,
+   * R2C1 → R1C3, ...), are one motion that skips the middle column. They cost
+   * nothing, like other easy rolls, but the cheat sheet draws them as separate keys.
    */
-  rollCols: [1, 3] as [number, number],
+  rollCols: [1, 3],
+  /** Gap rolls also within one row (R2C3 → R2C1). */
+  rollSameRow: false,
   /**
    * A commit key that ends the gesture rolls into the last stroke (it can go
    * before or after the symbol, as long as it's one motion): R1C3 R2C1 ⏎⏎ is
@@ -41,27 +64,33 @@ export interface Complexity {
   perPress: number[];
   /** Points taken by each press. */
   points: number[];
+  /** Each press rolls into the one before it (an easy roll, same stroke). */
+  rolled: boolean[];
   score: number;
 }
 
 const isCommitKey = (layout: LayoutConfig, id: string) => keyById(layout, id)?.layers.base.type === 'commit';
 
 /** This press rolls into the previous one: an easy roll that costs nothing. */
-function rollsIn(layout: LayoutConfig, rules: typeof RULES, prev: string, id: string, last: boolean, groupSize: number): boolean {
+function rollsIn(layout: LayoutConfig, rules: Rules, prev: string, id: string, last: boolean, groupSize: number): boolean {
   if (rules.rolledCommit && last && id !== prev && isCommitKey(layout, id) && !isCommitKey(layout, prev)) return true;
   // Only two symbol keys per roll.
   if (groupSize !== 1) return false;
   const a = keyById(layout, prev);
   const b = keyById(layout, id);
-  if (!a || !b || a.row === b.row) return false;
+  if (!a || !b || (a.row === b.row && !rules.rollSameRow)) return false;
   const [c1, c2] = rules.rollCols;
   return (a.col === c1 && b.col === c2) || (a.col === c2 && b.col === c1);
 }
 
-export function complexity(layout: LayoutConfig, events: GestureEvent[], rules = RULES): Complexity {
+/** The rules for a layout: RULES with the layout's own `scoring` changes. */
+export const rulesFor = (layout: LayoutConfig): Rules => ({ ...RULES, ...layout.scoring });
+
+export function complexity(layout: LayoutConfig, events: GestureEvent[], rules = rulesFor(layout)): Complexity {
   const held = new Set<string>();
   const perPress: number[] = [];
   const points: number[] = [];
+  const rolled: boolean[] = [];
   const total = events.filter((ev) => !isWait(ev) && ev.down).length;
   let score = 1;
   let prev: string | null = null;
@@ -77,12 +106,11 @@ export function complexity(layout: LayoutConfig, events: GestureEvent[], rules =
       continue;
     }
     let p = 0;
-    if (prev !== null && rollsIn(layout, rules, prev, ev.key, perPress.length === total - 1, groupSize)) {
+    const roll = prev !== null && rollsIn(layout, rules, prev, ev.key, perPress.length === total - 1, groupSize);
+    if (roll) {
       groupSize++;
     } else {
       groupSize = 1;
-      if (strokes >= rules.freeKeys) p += rules.extraKey;
-      strokes++;
       if (held.size > 0) p += rules.held;
       if (prev !== null) {
         const a = keyById(layout, prev);
@@ -90,14 +118,17 @@ export function complexity(layout: LayoutConfig, events: GestureEvent[], rules =
         if (prev === ev.key) p += rules.sameKey;
         else if (a && b && a.row !== b.row) p += a.col === b.col ? rules.rowSameCol : rules.rowOtherCol;
       }
+      if (strokes >= rules.freeKeys) p = rules.extraKeyStacks ? p + rules.extraKey : Math.max(p, rules.extraKey);
+      strokes++;
     }
+    rolled.push(roll);
     score = Math.max(0, score - p * rules.point);
     points.push(p);
     perPress.push(score);
     held.add(ev.key);
     prev = ev.key;
   }
-  return { perPress, points, score };
+  return { perPress, points, rolled, score };
 }
 
 /**

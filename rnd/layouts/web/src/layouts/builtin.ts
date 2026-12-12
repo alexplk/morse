@@ -156,10 +156,15 @@ export const dotDashDoubleLast1: LayoutConfig = {
     key(2, 2, { type: 'commit', onRelease: true }),
     key(2, 3, el('-')),
   ],
+  // One stroke is the minimum here: E is · rolled with ⏎. Outer keys roll within a
+  // row too (– ⏎⏎ · = D is one motion), and an extra stroke costs 1 or its other
+  // deductions, not both (· · ⏎⏎ = S is 90%, ·– · ⏎⏎ = L is 80%).
+  scoring: { freeKeys: 1, rollSameRow: true, extraKeyStacks: false },
 };
 
 export const dotDashDoubleLast2: LayoutConfig = {
   ...dotDashDoubleLast1,
+  scoring: undefined,
   id: 'dot-dash-double-last-2',
   name: 'dot-dash-double-last 2',
   description:
@@ -179,6 +184,7 @@ export const dotDashDoubleLast2: LayoutConfig = {
 
 export const dotDashDoubleFirst1: LayoutConfig = {
   ...dotDashDoubleLast1,
+  scoring: undefined,
   id: 'dot-dash-double-first-1',
   name: 'dot-dash-double-first 1',
   description:
@@ -192,6 +198,7 @@ export const dotDashDoubleFirst1: LayoutConfig = {
 
 export const dotDashDoubleAll: LayoutConfig = {
   ...dotDashDoubleLast1,
+  scoring: undefined,
   id: 'dot-dash-double-all',
   name: 'dot-dash-double all',
   description:

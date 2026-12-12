@@ -111,7 +111,7 @@ textarea {
 /* ---- shell ---- */
 .app {
   display: grid;
-  grid-template-columns: 190px 240px 1fr;
+  grid-template-columns: 230px 1fr;
   height: 100vh;
 }
 .sidebar {
@@ -122,11 +122,25 @@ textarea {
   flex-direction: column;
   gap: 2px;
 }
-.sidebar-1 {
+.sidebar {
   background: #0b0d10;
 }
-.sidebar-2 {
+/* Below the tools: the layouts, in their own panel. */
+.layout-list {
+  margin: 14px -8px -12px;
+  padding: 12px 8px;
+  flex: 1;
   background: var(--panel);
+  border-top: 1px solid var(--line);
+}
+.layout-list,
+.layout-list .nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.layout-list h2 {
+  padding: 0 10px;
 }
 .brand {
   display: flex;
@@ -221,7 +235,8 @@ textarea {
 /* ---- playground ---- */
 .playground {
   display: grid;
-  grid-template-columns: minmax(300px, 1fr) minmax(420px, 1.2fr);
+  /* The cheat sheet gets the room: the keying panel keeps a fixed width. */
+  grid-template-columns: minmax(0, 1fr) minmax(380px, 440px);
   gap: 16px;
   align-items: start;
 }
@@ -302,6 +317,43 @@ textarea {
 }
 .capture .status {
   margin-bottom: 16px;
+}
+/* The text field that takes key events: invisible, inside the panel so focusing
+   it doesn't scroll, 16px so iOS doesn't zoom in. */
+.capture-input {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  resize: none;
+  font-size: 16px;
+  pointer-events: none;
+}
+.mode-switch {
+  display: inline-flex;
+  margin-left: auto;
+  margin-right: 6px;
+}
+.mode-switch button {
+  padding: 1px 8px;
+  font-size: 12px;
+  border-radius: 0;
+}
+.mode-switch button:first-child {
+  border-radius: 4px 0 0 4px;
+}
+.mode-switch button:last-child {
+  border-radius: 0 4px 4px 0;
+  margin-left: -1px;
+}
+.mode-switch button.on {
+  background: var(--panel-2);
+  color: var(--text);
+  border-color: var(--down);
 }
 .capture-hint {
   font-size: 12px;
@@ -499,9 +551,10 @@ td {
 .card h4:first-of-type {
   margin-top: 0;
 }
+/* As many columns as fit at 250px or more, up to four. */
 .sheet {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: repeat(auto-fill, minmax(max(250px, calc((100% - 3 * 12px) / 4)), 1fr));
   gap: 4px 12px;
 }
 .sheet-cell {
@@ -622,20 +675,52 @@ td {
   color: var(--muted);
   letter-spacing: 0;
 }
+/* An easy roll: its presses share one pill, split by a line. */
+.ks-roll {
+  display: inline-flex;
+}
+.ks-roll > .ks:not(:first-child) {
+  margin-left: -1px;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.ks-roll > .ks:not(:last-child) {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+/* A roll drawn as one key: the keypad in miniature with the roll's path on it. */
+.ks.ks-chart {
+  height: 22px;
+  min-width: 0;
+  padding: 1px 2px;
+}
+.ks-chart svg {
+  height: 100%;
+  width: 100%;
+  overflow: visible;
+}
+.ks-chart-cell {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 0.5;
+  opacity: 0.3;
+}
 .sheet-score {
   margin-left: 2px;
   white-space: nowrap;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
+/* The character's Morse code, on the right of its cell. */
 .sheet-code {
+  margin-left: auto;
+  flex: none;
   line-height: 24px;
   color: var(--muted);
-  opacity: 0.6;
   font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.35em;
-  padding-left: 5px;
+  letter-spacing: 0.2em;
+  white-space: nowrap;
 }
 .ks.wait {
   border-style: dashed;
@@ -789,6 +874,9 @@ body {
     background: var(--bg);
     padding-bottom: 6px;
   }
+  .latch-hint {
+    display: none;
+  }
   .capture {
     position: static;
     padding: 8px;
@@ -807,7 +895,7 @@ body {
     height: 52px;
     overflow-y: auto;
     font-size: 18px;
-    padding: 8px 90px 8px 8px;
+    padding: 8px 170px 8px 8px;
     margin-bottom: 8px;
   }
   .capture {
@@ -833,6 +921,11 @@ body {
 
 @media (max-width: 520px) {
   .sheet {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 1100px) and (min-width: 761px) {
+  .playground {
     grid-template-columns: minmax(0, 1fr);
   }
 }

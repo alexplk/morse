@@ -5,6 +5,52 @@ import { usePersisted } from '../persist';
 import { MOBILE, useMedia } from '../route';
 import { Playground } from './Playground';
 
+/** Layouts grouped by family, in store order. */
+function useFamilies(entries: LayoutEntry[]) {
+  return useMemo(() => {
+    const m = new Map<string, LayoutEntry[]>();
+    for (const e of entries) m.set(e.layout.family, [...(m.get(e.layout.family) ?? []), e]);
+    return [...m.entries()];
+  }, [entries]);
+}
+
+/** The layouts list for the sidebar; `selectedId` null when another tool is open. */
+export function LayoutList({
+  entries,
+  selectedId,
+  onSelect,
+}: {
+  entries: LayoutEntry[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+}) {
+  const families = useFamilies(entries);
+  return (
+    <div className="layout-list">
+      <h2>Layouts</h2>
+      {families.map(([family, list]) => (
+        <div key={family} className="nav-group">
+          <div className="nav-group-title">{family}</div>
+          {list.map((e) => (
+            <button
+              key={e.layout.id}
+              className={`nav-item${e.layout.id === selectedId ? ' active' : ''}`}
+              onClick={() => onSelect(e.layout.id)}
+            >
+              <span>{e.layout.name}</span>
+              <span className="nav-meta">
+                {e.layout.rows}×{e.layout.cols} {e.layout.resolve}
+                {e.modified && ' · edited'}
+                {!e.builtin && ' · custom'}
+              </span>
+            </button>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function LayoutsTool({
   store,
   selectedId,
@@ -19,66 +65,38 @@ export function LayoutsTool({
   const mobile = useMedia(MOBILE);
   const entry = entries.find((e) => e.layout.id === selectedId) ?? entries[0];
 
-  const families = useMemo(() => {
-    const m = new Map<string, LayoutEntry[]>();
-    for (const e of entries) m.set(e.layout.family, [...(m.get(e.layout.family) ?? []), e]);
-    return [...m.entries()];
-  }, [entries]);
+  const families = useFamilies(entries);
 
   return (
-    <>
-      <nav className="sidebar sidebar-2">
-        <h2>Layouts</h2>
-        {families.map(([family, list]) => (
-          <div key={family} className="nav-group">
-            <div className="nav-group-title">{family}</div>
-            {list.map((e) => (
-              <button
-                key={e.layout.id}
-                className={`nav-item${e.layout.id === entry.layout.id ? ' active' : ''}`}
-                onClick={() => setSelectedId(e.layout.id)}
-              >
-                <span>{e.layout.name}</span>
-                <span className="nav-meta">
-                  {e.layout.rows}×{e.layout.cols} {e.layout.resolve}
-                  {e.modified && ' · edited'}
-                  {!e.builtin && ' · custom'}
-                </span>
-              </button>
-            ))}
-          </div>
-        ))}
-      </nav>
-      <main className="main">
-        <header className="main-head">
-          <select
-            className="layout-select"
-            value={entry.layout.id}
-            onChange={(e) => setSelectedId(e.target.value)}
-            aria-label="Layout"
-          >
-            {families.map(([family, list]) => (
-              <optgroup key={family} label={family}>
-                {list.map((e) => (
-                  <option key={e.layout.id} value={e.layout.id}>
-                    {e.layout.name}
-                  </option>
-                ))}
-              </optgroup>
-            ))}
-          </select>
-          <div className="layout-title">
-            <h1>{entry.layout.name}</h1>
-            <span className="muted mono">{entry.layout.id}</span>
-          </div>
-          <button className={`config-toggle${showConfig ? ' active' : ''}`} onClick={() => setShowConfig(!showConfig)}>
-            {showConfig ? 'Hide config' : 'Edit config'}
-          </button>
-        </header>
-        {showConfig && !mobile && <ConfigEditor entry={entry} store={store} onSelect={setSelectedId} />}
-        <Playground key={JSON.stringify(entry.layout)} layout={entry.layout} />
-      </main>
-    </>
+    <main className="main">
+      <header className="main-head">
+        <select
+          className="layout-select"
+          value={entry.layout.id}
+          onChange={(e) => setSelectedId(e.target.value)}
+          aria-label="Layout"
+        >
+          {families.map(([family, list]) => (
+            <optgroup key={family} label={family}>
+              {list.map((e) => (
+                <option key={e.layout.id} value={e.layout.id}>
+                  {e.layout.name}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+        <div className="layout-title">
+          <h1>{entry.layout.name}</h1>
+          <span className="muted mono">{entry.layout.id}</span>
+        </div>
+        <button className={`config-toggle${showConfig ? ' active' : ''}`} onClick={() => setShowConfig(!showConfig)}>
+          {showConfig ? 'Hide config' : 'Edit config'}
+        </button>
+      </header>
+      {showConfig && !mobile && <ConfigEditor entry={entry} store={store} onSelect={setSelectedId} />}
+      <Playground key={JSON.stringify(entry.layout)} layout={entry.layout} />
+    </main>
   );
 }
 

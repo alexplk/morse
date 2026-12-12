@@ -45,10 +45,23 @@ interface Sim {
 const freshSim = (): Sim => ({ state: initialState(), text: '', log: [], t0: null, tLast: 0, n: 0 });
 const MAX_LOG = 500;
 
+/**
+ * keys: the keyboard plays the layout's keys (U I O / J K L). text: what the keyboard
+ * types goes straight to the output, for a Morse keyboard that does its own decoding.
+ */
+type InputMode = 'keys' | 'text';
+const MODE_KEY = 'capture-mode';
+const savedMode = (): InputMode => (localStorage.getItem(MODE_KEY) === 'text' ? 'text' : 'keys');
+
 export function Playground({ layout, effort = DEFAULT_EFFORT }: { layout: LayoutConfig; effort?: EffortModel }) {
   const [sim, setSim] = useState<Sim>(freshSim);
   const [focused, setFocused] = useState(false);
+  const [mode, setModeState] = useState<InputMode>(savedMode);
   const panel = useRef<HTMLDivElement>(null);
+  // A real text field takes the key events: iOS Safari only sends hardware keyboard
+  // events to an editable element, and typing into it never scrolls the page.
+  const input = useRef<HTMLTextAreaElement>(null);
+  const focusInput = () => input.current?.focus({ preventScroll: true });
   const simRef = useRef(sim);
   simRef.current = sim;
 
@@ -88,7 +101,16 @@ export function Playground({ layout, effort = DEFAULT_EFFORT }: { layout: Layout
     for (const id of simRef.current.state.held) dispatch({ key: id, down: false }, 'keyboard');
   }, [dispatch]);
 
-  useEffect(() => panel.current?.focus(), []);
+  useEffect(() => input.current?.focus({ preventScroll: true }), []);
+
+  const setMode = (m: InputMode) => {
+    localStorage.setItem(MODE_KEY, m);
+    setModeState(m);
+    releaseAll();
+    focusInput();
+  };
+
+  const type = (out: string) => setSim((s) => ({ ...s, text: applyOutput(s.text, out) }));
 
   // Timeout: restarted by every event, fires only while something is pending and no key is held.
   const timeoutMs = layout.timeoutMs ?? 0;
@@ -101,6 +123,14 @@ export function Playground({ layout, effort = DEFAULT_EFFORT }: { layout: Layout
 
   const onKey = (e: React.KeyboardEvent, down: boolean) => {
     if (e.metaKey || e.ctrlKey) return;
+    if (mode === 'text') {
+      if (!down) return;
+      const out = e.key === 'Backspace' ? BACKSPACE : e.key === 'Enter' ? '\n' : e.key.length === 1 ? e.key.toUpperCase() : '';
+      if (!out) return;
+      e.preventDefault();
+      type(out);
+      return;
+    }
     const key = keyByBind(layout, e.code);
     if (!key) return;
     e.preventDefault();
@@ -130,7 +160,6 @@ export function Playground({ layout, effort = DEFAULT_EFFORT }: { layout: Layout
       <section className="pg-right">
         <div
           ref={panel}
-          tabIndex={0}
           className={`capture${focused ? ' focused' : ''}`}
           onKeyDown={(e) => onKey(e, true)}
           onKeyUp={(e) => onKey(e, false)}
@@ -141,27 +170,54 @@ export function Playground({ layout, effort = DEFAULT_EFFORT }: { layout: Layout
             setFocused(false);
             releaseAll();
           }}
-          onPointerDown={(e) => {
-            if (!(e.target as HTMLElement).closest('button')) panel.current?.focus();
+          onClick={(e) => {
+            if (!(e.target as HTMLElement).closest('button')) focusInput();
           }}
         >
+          <textarea
+            ref={input}
+            className="capture-input"
+            aria-label="Keyboard input"
+            inputMode="none"
+            autoCapitalize="off"
+            autoCorrect="off"
+            autoComplete="off"
+            spellCheck={false}
+            rows={1}
+            value=""
+            onChange={(e) => {
+              // Anything the key handler didn't take (an IME, an unidentified key) lands here.
+              if (mode === 'text' && e.target.value) type(e.target.value.toUpperCase());
+            }}
+          />
           <div className="capture-hint">
             {focused ? (
               <>
-                <span className="live-dot" /> Keyboard live: <kbd>{binds}</kbd>
+                <span className="live-dot" /> Keyboard live:{' '}
+                {mode === 'keys' ? <kbd>{binds}</kbd> : 'typing to the output'}
               </>
+            ) : mode === 'keys' ? (
+              'Tap here to play the keys from your keyboard'
             ) : (
-              'Click here to play the keys from your keyboard'
+              'Tap here to type with a Morse keyboard'
             )}
-            <span className="muted"> · alt-click a key to latch it</span>
+            <span className="muted latch-hint">alt-click a key to latch it</span>
           </div>
 
           <div className="card-head output-head">
             <h3>Output</h3>
+            <span className="mode-switch" role="group" aria-label="Keyboard input">
+              <button className={mode === 'keys' ? 'on' : ''} onClick={() => setMode('keys')} title="The keyboard plays the layout's keys">
+                Keys
+              </button>
+              <button className={mode === 'text' ? 'on' : ''} onClick={() => setMode('text')} title="What the keyboard types goes to the output">
+                Text
+              </button>
+            </span>
             <button
               onClick={() => {
                 setSim((s) => ({ ...s, text: '' }));
-                panel.current?.focus();
+                focusInput();
               }}
             >
               Clear text

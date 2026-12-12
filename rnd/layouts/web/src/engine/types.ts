@@ -1,3 +1,5 @@
+import type { Rules } from './complexity';
+
 // Layout model. Everything here is plain data so a layout can be stored as
 // JSON, edited in the app and later mirrored as const structs in C++.
 
@@ -95,6 +97,8 @@ export interface LayoutConfig {
   timeoutAction?: 'commit' | 'cancel';
   keys: KeyDef[];
   chords?: ChordDef[];
+  /** Changes to the cheat sheet's complexity rules (engine/complexity.ts RULES) for this layout. */
+  scoring?: Partial<Rules>;
 }
 
 export interface KeyEvent {

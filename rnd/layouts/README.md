@@ -21,9 +21,9 @@ git -C /tmp/morse-pages add -A && git -C /tmp/morse-pages commit -m "Publish lay
 git -C ../../.. worktree remove /tmp/morse-pages
 ```
 
-Two tools in the left sidebar:
+Two tools at the top of the sidebar, with the layouts listed below them:
 
-- **Layouts**: pick a layout, then click the key panel and play it from your keyboard (default right hand on `U I O` / `J K L`) or with the mouse. Alt-click latches a key down, for trying chords with the mouse. Underneath, every down/up event is logged with how the layout read it. The cheat sheet lists the easiest gesture for each character. **Edit config** opens the layout's JSON: Apply changes it, Save as variant makes a copy. Edits are kept in the browser's localStorage only.
+- **Layouts**: pick a layout, then click the key panel and play it from your keyboard (default right hand on `U I O` / `J K L`) or with the mouse. Alt-click latches a key down, for trying chords with the mouse. The **Keys / Text** switch beside the output picks what the keyboard does: Keys plays the layout, Text types straight into the output, for a Morse keyboard that does its own decoding (the one in `keyboard/`). The choice is remembered. Key events go to a hidden text field, so on an iPhone tapping the panel takes a hardware keyboard's keys, and space doesn't scroll the page. Underneath, every down/up event is logged with how the layout read it. The cheat sheet lists the easiest gesture for each character. **Edit config** opens the layout's JSON: Apply changes it, Save as variant makes a copy. Edits are kept in the browser's localStorage only.
 - **Analyzer**: picks the cheapest way to type a sample text on each layout and compares presses per character and effort per character. It also shows key and finger load and the cost of each character. The effort model's weights can be edited.
 
 ## How a layout works
@@ -62,7 +62,7 @@ In the app the commit key shows what it would do next: ⇧ shift when no letter 
 
 ## Complexity score
 
-The cheat sheet ranks each way of typing a character with a score that starts at 100% and loses 10% per point (rules in `web/src/engine/complexity.ts`, all adjustable): 1 per press after the first two, 1 per press made while another key is held, 1 for the same key twice, 2 for a row change in the same column, 1 for a row change to another column; moving along a row costs nothing. Each square is tinted from white (100%) to red (0%) by the score once that press is counted, and the final score follows the keys. Alternatives are listed simplest first.
+The cheat sheet ranks each way of typing a character with a score that starts at 100% and loses 10% per point (rules in `web/src/engine/complexity.ts`, all adjustable): 1 per press after the first two, 1 per press made while another key is held, 1 for the same key twice, 2 for a row change in the same column, 1 for a row change to another column; moving along a row costs nothing. Easy rolls cost nothing and count as one stroke: a commit that ends the gesture, rolled into the last symbol, and gap rolls, an outer-column pair in different rows (`R1C3` then `R2C1`) that skips the middle column. A roll that takes in a commit is drawn as one pill split into its keys; a gap roll on its own is drawn as separate keys (**Roll keys**), or, with the cheat sheet's **Roll chart** switch, as one key holding a small picture of the keypad with the roll's path drawn through it: a dot where it starts and an arrow head where it ends. A commit rolled between two symbols is drawn where the hand passes it (`–· · ⏎⏎` sweeps C3 → ⏎⏎ → C1). The choice is remembered. A layout can change any rule with its `scoring` field: `dot-dash-double-last-1` starts from one stroke rather than two (`freeKeys: 1`), rolls the outer columns within a row too (`– ⏎⏎ ·` = D is one motion), and charges an extra stroke 1 or its other deductions, whichever is more, not both (`extraKeyStacks: false`): `· · ⏎⏎` = S is 90%, `·– · ⏎⏎` = L is 80%. Each square is tinted from white (100%) to red (0%) by the score once that press is counted, and the final score follows the keys. Alternatives are listed simplest first.
 
 ## Effort model
 

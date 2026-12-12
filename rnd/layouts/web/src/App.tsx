@@ -3,7 +3,7 @@ import { usePersisted } from './persist';
 import { useEffect } from 'react';
 import { format, MOBILE, useMedia, useRoute } from './route';
 import { AnalyzerTool } from './tools/AnalyzerTool';
-import { LayoutsTool } from './tools/LayoutsTool';
+import { LayoutList, LayoutsTool } from './tools/LayoutsTool';
 
 const TOOLS = [
   { id: 'layouts', name: 'Layouts', icon: '⌨' },
@@ -42,7 +42,7 @@ export function App() {
 
   return (
     <div className="app">
-      <nav className="sidebar sidebar-1">
+      <nav className="sidebar">
         <div className="brand">
           <span className="brand-mark">·–</span>
           <span>Morse keypad R&amp;D</span>
@@ -53,6 +53,7 @@ export function App() {
             <span>{t.name}</span>
           </button>
         ))}
+        <LayoutList entries={store.entries} selectedId={tool === 'layouts' ? layoutId : null} onSelect={selectLayout} />
       </nav>
       {tool === 'layouts' ? (
         <LayoutsTool store={store} selectedId={layoutId} onSelect={selectLayout} />
