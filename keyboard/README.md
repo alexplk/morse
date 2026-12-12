@@ -1,0 +1,162 @@
+# keyboard
+
+A small 6-key Morse keyboard: 2 rows × 3 columns, the layouts researched in
+`rnd/layouts/`. It pairs over Bluetooth LE as a keyboard (HID), and the board
+runs the layout interpreter itself, so the computer only sees typed text.
+
+## Board
+
+A "ProMicro NRF52840" (marked V1940 on the back): a Pro Micro–sized nRF52840
+board, the kind sold as a nice!nano clone or "SuperMini". It has USB-C, a LiPo
+charger (battery on B+ and B−), and pins labelled with the chip's port and pin
+(`017` = P0.17, `100` = P1.00).
+
+On this board the LED a sketch controls is the red one, on P0.15. The blue LED
+belongs to the charger: with no battery connected it flickers whatever the
+sketch does.
+
+The nRF52840 does Bluetooth LE and USB, and sleeps far deeper than an ESP32.
+Any of its pins can wake it from its deepest sleep (System OFF), so a key press
+can turn the keyboard back on.
+
+Pins to leave alone: `009` and `010` are NFC pins by default (they need NFC
+turned off to work as GPIO); `006` and `008` are the serial TX and RX, handy
+for debugging; `RST` resets the board (tapped twice to GND it usually opens the
+UF2 bootloader as a USB drive). The `101`, `102` and `107` holes in the middle
+and the SWD pads on the back (VDD, DIO, CLK, GND) aren't needed.
+
+## Wiring
+
+Each key has its own pin; the other side of every key goes to GND. The pins use
+the chip's internal pull-ups, so a key reads LOW when pressed. That's 7 wires,
+no diodes and no resistors. The six key pins sit next to each other on the
+left edge, right below the two GND pins, so one strip of 7 pins carries the
+whole keyboard.
+
+| Key  | Function (dot-dash-double-last 1) | Board pin | nRF52840 pin |
+|------|-----------------------------------|-----------|--------------|
+| R1C1 | `·–`                              | 017       | P0.17        |
+| R1C2 | `⏎⏎` double commit                | 020       | P0.20        |
+| R1C3 | `–·`                              | 022       | P0.22        |
+| R2C1 | `·`                               | 024       | P0.24        |
+| R2C2 | `⏎` commit                        | 100       | P1.00        |
+| R2C3 | `–`                               | 011       | P0.11        |
+| all  | other side of each key            | GND       | –            |
+
+### Screen, buzzer and an extra button
+
+Laid out for hand soldering: each part goes to one run of neighbouring pins.
+
+```
+ left edge                         right edge
+ B−                                B+
+ 006  (free)                       RAW
+ 008  buzzer +                     GND  screen GND
+ GND  buzzer −                     RST  (skip)
+ GND  all 7 buttons                VCC  screen VCC
+ 017  R1C1  ·–                     031  screen SCL
+ 020  R1C2  ⏎⏎                     029  screen SDA
+ 022  R1C3  –·                     002  screen RES
+ 024  R2C1  ·                      115  screen DC
+ 100  R2C2  ⏎                      113  screen CS
+ 011  R2C3  –                      111  screen BLK
+ 104  extra button                 010  (NFC, leave)
+ 106  (free)                       009  (NFC, leave)
+```
+
+| Part | Signal | Board pin | nRF52840 pin |
+|---|---|---|---|
+| Screen: 0.96" IPS ST7735, 160 × 80 (as on the Genesis Mini) | GND | GND | – |
+| | VCC | VCC | – |
+| | SCL (SPI clock) | 031 | P0.31 |
+| | SDA (SPI data) | 029 | P0.29 |
+| | RES | 002 | P0.02 |
+| | DC | 115 | P1.15 |
+| | CS | 113 | P1.13 |
+| | BLK (backlight) | 111 | P1.11 |
+| Buzzer (passive) | + | 008 | P0.08 |
+| | − | GND | – |
+| Extra button | one side (other side to the buttons' GND) | 104 | P1.04 |
+
+- The screen's 8 pins come in the order GND, VCC, SCL, SDA, RES, DC, CS, BLK
+  on the common 0.96" modules, which is the order of the right edge from GND
+  down (skipping RST), so its wires run straight across.
+- BLK on a pin lets the firmware dim the backlight or turn it off before
+  sleeping. If the backlight is too dim driven from the pin, tie BLK to VCC.
+- `VCC` on these boards is usually switched by P0.13: the firmware sets P0.13
+  HIGH to power it, and can cut the screen's power before sleeping. Check with a
+  multimeter that `VCC` reads 3.3 V once P0.13 is HIGH.
+- The buzzer must be a passive piezo, driven with a tone (PWM) from the pin,
+  through a 100 Ω resistor. A magnetic buzzer or a louder one needs a small
+  transistor. P0.08 is also the board's serial RX, which isn't needed: the
+  board prints over USB.
+- Still free: `006` and `106`.
+
+Why not fewer wires:
+
+| Wiring          | Wires | Diodes | Several keys at once                                   |
+|-----------------|-------|--------|--------------------------------------------------------|
+| One pin per key | 7     | 0      | Any combination reads correctly                        |
+| 2 × 3 matrix    | 5     | 6      | Any combination, with the diodes                       |
+| Charlieplexing  | 3     | 6      | Some 2- and 3-key combinations read as an extra key    |
+| 74HC165 shift register | 3 | 0 (6 pull-up resistors) | Any combination; no wake from sleep on a key press without an extra wire |
+
+The layouts depend on keys held together: rolls, and commit and double commit
+pressed at once for return. Charlieplexed keys can misread those, because two
+pressed keys in a row make a path through both diodes that looks like a third
+key. With pins to spare, one pin per key is the simplest and reads every
+combination.
+
+A shift register only saves pins if the board is really short of them: it
+needs pull-up resistors on its inputs, and the chip only sees keys while it
+polls the register, so it can't sleep until a key wakes it unless the keys also
+go to a wake pin (6 diodes into one more pin, back to 4 wires). A 2 × 3 matrix
+gets to 5 pins and still wakes on any key.
+
+## Firmware
+
+`firmware/` is a USB keyboard: it reads the six keys, runs them through the
+layout interpreter and types the result on the computer. Letters come out
+lowercase; a code that isn't Morse types nothing. The red LED is on while a
+letter is being keyed. USB serial prints every key event and what it typed.
+
+- `firmware/src/engine/`: the interpreter, ported from the web app
+  (`rnd/layouts/web/src/engine/interpreter.ts`), function by function. It has no
+  Arduino code, so it also builds on the computer for tests.
+- `firmware/src/layouts.cpp`: the built-in layouts. `LAYOUT` in `firmware.ino`
+  picks one (dot-dash-double-last 1).
+- `tests/`: replays 2,800 random key sequences generated from the web app's
+  interpreter and checks the port types the same thing after every event.
+
+```sh
+keyboard/tests/run.sh                       # engine tests, no board needed
+(cd rnd/layouts/web && npm run vectors)     # regenerate them after changing the interpreter
+
+arduino-cli compile -b adafruit:nrf52:pca10056 --output-dir build/firmware keyboard/firmware
+arduino-cli upload -p /dev/cu.usbmodem* -b adafruit:nrf52:pca10056 --input-dir build/firmware keyboard/firmware
+```
+
+The upload resets the board into its bootloader by itself. A computer
+keyboard layout other than US types some symbols wrong (the board sends US key
+positions).
+
+## Hardware test
+
+`hwtest/` blinks the red LED twice a second, turns on `VCC`, and over USB
+serial prints each button press and release (and once a second, which buttons
+are held). A passive buzzer on `008` clicks on each press. It runs on the
+Adafruit nRF52 core, built for the nRF52840 DK variant, whose Arduino pin
+numbers are the chip's own (P0.17 is 17, P1.00 is 32):
+
+```sh
+arduino-cli config add board_manager.additional_urls https://adafruit.github.io/arduino-board-index/package_adafruit_index.json
+arduino-cli core install adafruit:nrf52
+
+arduino-cli compile -b adafruit:nrf52:pca10056 --output-dir build/hwtest keyboard/hwtest
+python3 ~/Library/Arduino15/packages/adafruit/hardware/nrf52/*/tools/uf2conv/uf2conv.py \
+  -f 0xADA52840 -c -o build/hwtest/hwtest.uf2 build/hwtest/hwtest.ino.hex
+cp build/hwtest/hwtest.uf2 /Volumes/NICENANO/
+arduino-cli monitor -p /dev/cu.usbmodem* -c baudrate=115200
+```
+
+To load something else, tap `RST` to GND twice: the `NICENANO` drive comes back.
