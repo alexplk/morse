@@ -2,12 +2,21 @@ import { useEffect, useMemo, useState } from 'react';
 import type { LayoutConfig } from '../engine/types';
 import { useLayouts, validateLayout, type LayoutEntry } from '../layouts/store';
 import { usePersisted } from '../persist';
+import { MOBILE, useMedia } from '../route';
 import { Playground } from './Playground';
 
-export function LayoutsTool({ store }: { store: ReturnType<typeof useLayouts> }) {
+export function LayoutsTool({
+  store,
+  selectedId,
+  onSelect: setSelectedId,
+}: {
+  store: ReturnType<typeof useLayouts>;
+  selectedId: string;
+  onSelect: (id: string) => void;
+}) {
   const { entries } = store;
-  const [selectedId, setSelectedId] = usePersisted('layouts.selected', entries[0].layout.id);
   const [showConfig, setShowConfig] = usePersisted('layouts.showConfig', false);
+  const mobile = useMedia(MOBILE);
   const entry = entries.find((e) => e.layout.id === selectedId) ?? entries[0];
 
   const families = useMemo(() => {
@@ -42,15 +51,31 @@ export function LayoutsTool({ store }: { store: ReturnType<typeof useLayouts> })
       </nav>
       <main className="main">
         <header className="main-head">
-          <div>
+          <select
+            className="layout-select"
+            value={entry.layout.id}
+            onChange={(e) => setSelectedId(e.target.value)}
+            aria-label="Layout"
+          >
+            {families.map(([family, list]) => (
+              <optgroup key={family} label={family}>
+                {list.map((e) => (
+                  <option key={e.layout.id} value={e.layout.id}>
+                    {e.layout.name}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+          <div className="layout-title">
             <h1>{entry.layout.name}</h1>
             <span className="muted mono">{entry.layout.id}</span>
           </div>
-          <button className={showConfig ? 'active' : ''} onClick={() => setShowConfig(!showConfig)}>
+          <button className={`config-toggle${showConfig ? ' active' : ''}`} onClick={() => setShowConfig(!showConfig)}>
             {showConfig ? 'Hide config' : 'Edit config'}
           </button>
         </header>
-        {showConfig && <ConfigEditor entry={entry} store={store} onSelect={setSelectedId} />}
+        {showConfig && !mobile && <ConfigEditor entry={entry} store={store} onSelect={setSelectedId} />}
         <Playground key={JSON.stringify(entry.layout)} layout={entry.layout} />
       </main>
     </>

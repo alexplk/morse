@@ -117,7 +117,7 @@ export function Playground({ layout, effort = DEFAULT_EFFORT }: { layout: Layout
       <section className="pg-left">
         <p className="description">{layout.description}</p>
 
-        <div className="card">
+        <div className="card tree-card">
           <div className="card-head">
             <h3>Morse tree</h3>
           </div>
@@ -156,7 +156,7 @@ export function Playground({ layout, effort = DEFAULT_EFFORT }: { layout: Layout
             <span className="muted"> · alt-click a key to latch it</span>
           </div>
 
-          <div className="card-head">
+          <div className="card-head output-head">
             <h3>Output</h3>
             <button
               onClick={() => {

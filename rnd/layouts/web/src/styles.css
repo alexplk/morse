@@ -81,8 +81,10 @@ button {
   padding: 5px 10px;
   cursor: pointer;
 }
-button:hover:not(:disabled) {
-  border-color: var(--accent);
+@media (hover: hover) {
+  button:hover:not(:disabled) {
+    border-color: var(--accent);
+  }
 }
 button:disabled {
   opacity: 0.4;
@@ -724,4 +726,113 @@ td {
   padding: 0 6px;
   font-size: 11px;
   line-height: 18px;
+}
+
+/* ---- phones: keying first, then the cheat sheet ---- */
+.layout-select {
+  display: none;
+}
+body {
+  touch-action: manipulation;
+}
+.key {
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (max-width: 760px) {
+  .app {
+    display: block;
+    height: auto;
+  }
+  .sidebar,
+  .main-head .layout-title,
+  .config-toggle,
+  .description,
+  .tree-card,
+  .log-card,
+  .capture-hint,
+  .capture .status,
+  .output-head h3,
+  .key-id,
+  .key-bind {
+    display: none;
+  }
+  .main {
+    overflow: visible;
+    padding: 8px 8px 24px;
+    gap: 8px;
+  }
+  .main-head {
+    align-items: center;
+  }
+  .layout-select {
+    display: block;
+    flex: 1;
+    min-width: 0;
+    font-size: 16px; /* no zoom on focus in iOS Safari */
+    padding: 8px;
+  }
+  .playground {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  /* The keying panel stays on screen while the cheat sheet scrolls under it. */
+  .pg-right {
+    order: -1;
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    align-self: stretch;
+    background: var(--bg);
+    padding-bottom: 6px;
+  }
+  .capture {
+    position: static;
+    padding: 8px;
+  }
+  .output-head {
+    position: absolute;
+    right: 14px;
+    margin: 6px 0 0;
+  }
+  .output-head button {
+    padding: 2px 8px;
+    font-size: 12px;
+  }
+  .output {
+    min-height: 0;
+    height: 52px;
+    overflow-y: auto;
+    font-size: 18px;
+    padding: 8px 90px 8px 8px;
+    margin-bottom: 8px;
+  }
+  .capture {
+    position: relative;
+  }
+  .keygrid {
+    gap: 8px;
+  }
+  .key {
+    min-height: 84px;
+    padding: 10px 4px;
+  }
+  .key-main {
+    font-size: 28px;
+  }
+  .key-sub {
+    font-size: 14px;
+  }
+  .pg-left .card {
+    padding: 10px;
+  }
+}
+
+@media (max-width: 520px) {
+  .sheet {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
