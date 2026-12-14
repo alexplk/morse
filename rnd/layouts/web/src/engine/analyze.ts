@@ -83,7 +83,7 @@ interface Node {
 }
 
 const nodeKey = (s: State, hist: History, emitted: string) =>
-  `${s.buffer}|${s.strokes}|${s.held.join(',')}|${s.oneShot}|${s.oneShotKey}|${s.oneShotUsed}|${s.letterLayer}|${s.lastLayer}|${s.lastStroke}|${s.firstStroke}|${s.modAlone}|${s.chord.join(',')}|${s.chordLayer}|${s.together}|${historyKey(hist)}|${emitted}`;
+  `${s.buffer}|${s.strokes}|${s.held.join(',')}|${s.oneShot}|${s.oneShotKey}|${s.oneShotUsed}|${s.letterLayer}|${s.lastLayer}|${s.lastStroke}|${s.firstStroke}|${s.modAlone}|${s.chord.join(',')}|${s.chordLayer}|${s.together}|${s.mode}|${s.prefix}|${s.prefixUsed}|${s.modKey}|${s.modCount}|${historyKey(hist)}|${emitted}`;
 
 const costOf = (opts: SearchOptions, presses: number, effort: number) =>
   opts.optimize === 'strokes' ? presses * 1000 + effort : effort + presses * 1e-3;

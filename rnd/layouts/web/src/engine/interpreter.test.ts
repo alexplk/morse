@@ -1,6 +1,6 @@
 // These sequences double as test vectors for the C++ port.
 import { describe, expect, it } from 'vitest';
-import { canExpire, expire, initialState, run, step } from './interpreter';
+import { canExpire, expire, initialState, NAV_CODES, run, step } from './interpreter';
 import { analyzeText, bestGesture, tapGestures } from './analyze';
 import { DEFAULT_EFFORT, pressCost } from './effort';
 import { complexity, RULES } from './complexity';
@@ -289,9 +289,61 @@ describe('dot-dash-double-last-1', () => {
     expect(type(tap(D, C))).toBe('E');
   });
 
-  it('double commit rolls like commit', () => {
-    expect(type([down(DBL), ...tap(H), up(DBL)])).toBe('M');
+  it('double commit rolls like commit after the first symbol', () => {
+    expect(type([...tap(H), down(H), down(DBL), up(H), up(DBL)])).toBe('O'); // –– + –
     expect(type([...tap(D), down(D), down(DBL), up(D), up(DBL)])).toBe('S');
+    expect(type([...tap(D), down(DBL), ...tap(H), up(DBL)])).toBe('W'); // ⏎⏎ rolled before the last symbol: ·– + –
+  });
+
+  it('numbers: hold ⏎⏎ and tap · or –, filled up to 5 with the opposite', () => {
+    const num = (k: string, n: number) => type([down(DBL), ...tap(...Array(n).fill(k)), up(DBL)]);
+    expect([1, 2, 3, 4, 5].map((n) => num(D, n)).join('')).toBe('12345');
+    expect([1, 2, 3, 4, 5].map((n) => num(H, n)).join('')).toBe('67890');
+    expect(type([down(DBL), ...tap(PAIR, RPAIR, D), up(DBL)])).toBe('1'); // only · and – count
+    expect(type([down(DBL), ...tap(D, D, D, D, D, D), up(DBL)])).toBe('#'); // 6 elements: not a number
+    expect(type([down(DBL), up(DBL)])).toBe(''); // alone: still a backspace
+    expect(type([...tap(D, C), down(DBL), up(DBL)])).toBe('');
+    expect(type([...tap(D, C), down(DBL), down(C), up(C), up(DBL)])).toBe('E\n'); // still a return with ⏎
+    expect(type([down(DBL), ...tap(D, D), up(DBL), ...tap(H, C)])).toBe('2T');
+  });
+
+  it('arrows: ⏎ then · until ·–', () => {
+    const [L, R, U, Dn] = [NAV_CODES.left, NAV_CODES.right, NAV_CODES.up, NAV_CODES.down];
+    const arrows = [down(C), ...tap(D), up(C)];
+    expect(type([...arrows, ...tap(D, C, H, DBL)])).toBe(L + Dn + R + U);
+    expect(type([...arrows, ...tap(PAIR, D, C)])).toBe('E'); // ·– exits; back to letters
+    expect(type([...arrows, down(RPAIR), ...tap(D), up(RPAIR)])).toBe('\x11' + L); // shift held
+    expect(type([...arrows, ...tap(RPAIR), down(RPAIR), ...tap(H), up(RPAIR), ...tap(H)])).toBe('\x14' + R + R); // 2nd press: option
+    expect(type([...arrows, ...tap(RPAIR, RPAIR), down(RPAIR), ...tap(H), up(RPAIR)])).toBe('\x15' + R); // 3: shift option
+    expect(type([...arrows, ...tap(RPAIR, RPAIR, RPAIR), down(RPAIR), ...tap(H), up(RPAIR)])).toBe('\x12' + R); // 4: command
+    expect(type([...arrows, ...tap(...Array(6).fill(RPAIR)), down(RPAIR), ...tap(H), up(RPAIR)])).toBe('\x17' + R); // 7: all three
+    expect(type([...arrows, ...tap(RPAIR), { wait: true }, down(RPAIR), ...tap(H), up(RPAIR)])).toBe('\x11' + R); // too slow: starts over
+    expect(type([...arrows, ...tap(RPAIR), ...tap(H), down(RPAIR), ...tap(H), up(RPAIR)])).toBe(R + '\x11' + R); // another key: starts over
+    expect(type([...arrows, down(RPAIR), ...tap(H, H), up(RPAIR)])).toBe('\x11' + R + '\x11' + R); // held over several keys
+    expect(type([...tap(D), down(C), down(D), up(D), up(C)])).toBe('I'); // ⏎ after a symbol still rolls
+    expect(type([down(C), ...tap(H), up(C)])).toBe('T'); // ⏎ then – (no mode on –)
+    expect(type([down(C), up(C)])).toBe(' ');
+  });
+
+  it('arrows: with a modifier held, ·– is backspace instead of exit', () => {
+    const arrows = [down(C), ...tap(D), up(C)];
+    const raw = (events: GestureEvent[]) => {
+      let state = initialState();
+      let out = '';
+      for (const ev of events) {
+        const r = 'wait' in ev ? expire(dotDashDoubleLast1, state) : step(dotDashDoubleLast1, state, ev);
+        state = r.state;
+        out += r.out;
+      }
+      return out;
+    };
+    // ⏎ + ·, then –· –· –· –·+·–: command backspace (delete to the start of the line)
+    expect(raw([...arrows, ...tap(RPAIR, RPAIR, RPAIR), down(RPAIR), ...tap(PAIR), up(RPAIR)])).toBe('\x12\b');
+    expect(raw([...arrows, down(RPAIR), ...tap(PAIR), up(RPAIR), ...tap(D)])).toBe('\x11\b' + NAV_CODES.left); // still in arrows
+    // In the text: command deletes the line, option a word.
+    const line = [...tap(D, C, H, C, C, D, C)]; // "ET E"
+    expect(type([...line, ...arrows, ...tap(RPAIR, RPAIR, RPAIR), down(RPAIR), ...tap(PAIR), up(RPAIR)])).toBe('');
+    expect(type([...line, ...arrows, ...tap(RPAIR), down(RPAIR), ...tap(PAIR), up(RPAIR)])).toBe('ET ');
   });
 
   it('on an empty letter commit is a space and double commit a backspace', () => {

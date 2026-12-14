@@ -6,9 +6,10 @@ namespace kb {
 
 namespace {
 
-constexpr Action make(Type type, const char *value = nullptr, uint8_t layer = BASE, Scope scope = Scope::Stroke) {
+constexpr Action make(Type type, const char *value = nullptr, uint8_t layer = BASE, Scope scope = Scope::Stroke,
+                      uint8_t pad = 0, uint16_t modOrder = 0) {
   return Action{type,    value,   false, layer, scope, ModMode::Hold, nullptr, nullptr, -1, nullptr, false,
-                Repeat::None, nullptr};
+                Repeat::None, nullptr, pad, modOrder};
 }
 
 constexpr Action el(const char *value) { return make(Type::Elements, value); }
@@ -16,7 +17,7 @@ constexpr Action el(const char *value) { return make(Type::Elements, value); }
 constexpr Action commitAction(const Action *whenEmpty = nullptr, int8_t maxElements = -1, const Action *whenLonger = nullptr,
                               bool onRelease = false, Repeat repeat = Repeat::None, const Action *together = nullptr) {
   return Action{Type::Commit, nullptr, false, BASE,       Scope::Stroke, ModMode::Hold, whenEmpty,
-                nullptr,      maxElements, whenLonger, onRelease,  repeat,        together};
+                nullptr,      maxElements, whenLonger, onRelease,  repeat,        together, 0, 0};
 }
 
 constexpr Action INHERIT = make(Type::Inherit);
@@ -33,6 +34,30 @@ constexpr Action COMMIT_ON_RELEASE = commitAction(nullptr, -1, nullptr, true);
 constexpr Action DOUBLE_LAST = commitAction(&BACKSPACE_ACTION, -1, nullptr, true, Repeat::Last, &RETURN);
 constexpr Action DOUBLE_FIRST = commitAction(nullptr, -1, nullptr, true, Repeat::First);
 constexpr Action DOUBLE_ALL = commitAction(nullptr, -1, nullptr, true, Repeat::All);
+
+// Modes for dot-dash-double-last 1 (builtin.ts NUMBERS and ARROWS). Keys by index:
+// 0 R1C1 ·–, 1 R1C2 ⏎⏎, 2 R1C3 –·, 3 R2C1 ·, 4 R2C2 ⏎, 5 R2C3 –.
+
+// Hold ⏎⏎, tap · or – 1 to 5 times, release: filled up to 5 with the opposite.
+constexpr Action PAD5 = make(Type::Commit, nullptr, BASE, Scope::Stroke, 5);
+constexpr Action NUMBERS_KEYS[] = {NONE, NONE, NONE, el("."), NONE, el("-")};
+
+// Hold ⏎ and press ·: arrows until ·– (exit). –· counts presses into modifiers in
+// binary (1 shift, 2 option, 3 shift option, 4 command ... 7 all three), while the
+// last press is held; then ·– is backspace instead of exit.
+constexpr Action nav(const char *code) { return make(Type::Key, code); }
+constexpr Action MODS_BY_PRESSES =
+    make(Type::Hold, nullptr, BASE, Scope::Stroke, 0, MOD_SHIFT | MOD_ALT << 4 | MOD_CMD << 8);
+constexpr Action ARROWS_KEYS[] = {
+  make(Type::Exit), nav("\x03"), MODS_BY_PRESSES,
+  nav("\x01"),     nav("\x04"), nav("\x02"),
+};
+constexpr Action ARROWS_MODIFIED[] = {nav("\b"), INHERIT, INHERIT, INHERIT, INHERIT, INHERIT};
+
+constexpr Mode DOUBLE_LAST1_MODES[] = {
+  {"numbers", "Numbers", 1, -1, true, NUMBERS_KEYS, nullptr, &PAD5},
+  {"arrows", "Arrows", 4, 3, false, ARROWS_KEYS, ARROWS_MODIFIED, nullptr},
+};
 
 constexpr Key key(uint8_t row, uint8_t col, Action base, Action shift = INHERIT) { return Key{row, col, {base, shift}}; }
 
@@ -72,8 +97,9 @@ constexpr Key DOUBLE_ALL_KEYS[] = {
 
 // All of these: 2 × 3, a commit on an empty letter types a space, and a 500 ms
 // pause cancels an incomplete letter.
-constexpr Layout layout(const char *id, uint8_t strokesPerLetter, const Key *keys) {
-  return Layout{id, 2, 3, strokesPerLetter, true, 500, true, 6, keys};
+constexpr Layout layout(const char *id, uint8_t strokesPerLetter, const Key *keys, uint8_t modeCount = 0,
+                        const Mode *modes = nullptr) {
+  return Layout{id, 2, 3, strokesPerLetter, true, 500, true, 6, keys, modeCount, modes};
 }
 
 }  // namespace
@@ -81,7 +107,7 @@ constexpr Layout layout(const char *id, uint8_t strokesPerLetter, const Key *key
 const Layout dotDashShift1 = layout("dot-dash-shift-1", 2, SHIFT1_KEYS);
 const Layout dotDashCommit1 = layout("dot-dash-commit-1", 0, COMMIT1_KEYS);
 const Layout dotDashCommit2 = layout("dot-dash-commit-2", 0, COMMIT2_KEYS);
-const Layout dotDashDoubleLast1 = layout("dot-dash-double-last-1", 0, DOUBLE_LAST1_KEYS);
+const Layout dotDashDoubleLast1 = layout("dot-dash-double-last-1", 0, DOUBLE_LAST1_KEYS, 2, DOUBLE_LAST1_MODES);
 const Layout dotDashDoubleLast2 = layout("dot-dash-double-last-2", 0, DOUBLE_LAST2_KEYS);
 const Layout dotDashDoubleFirst1 = layout("dot-dash-double-first-1", 0, DOUBLE_FIRST1_KEYS);
 const Layout dotDashDoubleAll = layout("dot-dash-double-all", 0, DOUBLE_ALL_KEYS);

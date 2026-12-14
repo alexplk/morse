@@ -125,8 +125,13 @@ letter is being keyed. USB serial prints every key event and what it typed.
   Arduino code, so it also builds on the computer for tests.
 - `firmware/src/layouts.cpp`: the built-in layouts. `LAYOUT` in `firmware.ino`
   picks one (dot-dash-double-last 1).
-- `tests/`: replays 2,800 random key sequences generated from the web app's
-  interpreter and checks the port types the same thing after every event.
+- `tests/`: replays 3,600 random key sequences generated from the web app's
+  interpreter (including mode entries) and checks the port types the same thing
+  after every event.
+
+The modes (numbers on `⏎⏎`, arrows on `⏎` then `·`; see
+[tasks/01-modes.md](tasks/01-modes.md)) send arrow keys with shift or ⌘ held as
+real HID key presses.
 
 ```sh
 keyboard/tests/run.sh                       # engine tests, no board needed

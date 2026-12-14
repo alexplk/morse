@@ -14,6 +14,18 @@ static const uint8_t MAX_CODE = 7;
 static const char UNKNOWN = '#';
 // Typed for "delete the previous character".
 static const char BACKSPACE = '\b';
+// Typed for keys that aren't characters (interpreter.ts NAV_CODES).
+static const char KEY_LEFT = '\x01';
+static const char KEY_RIGHT = '\x02';
+static const char KEY_UP = '\x03';
+static const char KEY_DOWN = '\x04';
+// Keyboard modifier bits (interpreter.ts MOD_BITS). A key sent with modifiers is
+// preceded by MOD_PREFIX | bits.
+static const uint8_t MOD_SHIFT = 1;
+static const uint8_t MOD_CMD = 2;
+static const uint8_t MOD_ALT = 4;
+static const uint8_t MOD_CTRL = 8;
+static const uint8_t MOD_PREFIX = 0x10;
 
 static const int8_t NO_LAYER = -1;
 static const uint8_t BASE = 0;
@@ -30,6 +42,9 @@ enum class Type : uint8_t {
   Char,
   Space,
   Backspace,
+  Key,   // a key that isn't a character: value holds its code (KEY_LEFT..., BACKSPACE)
+  Hold,  // counts presses into keyboard modifiers, in binary (see modOrder)
+  Exit,  // leave the persistent mode
 };
 enum class Scope : uint8_t { Stroke, Letter };
 enum class ModMode : uint8_t { Hold, OneShot, Both };
@@ -53,6 +68,25 @@ struct Action {
   bool onRelease;
   Repeat repeat;
   const Action *together;
+  // Commit: fill a shorter letter up to this many elements with the opposite of its last (0: off).
+  uint8_t pad;
+  // Hold: pressed n times in a row (the last held), it holds the modifiers of the
+  // bits set in n. Nibble i is the MOD_ bits for bit i: shift, option, command is
+  // MOD_SHIFT | MOD_ALT << 4 | MOD_CMD << 8.
+  uint16_t modOrder;
+};
+
+// A set of key actions that replaces the layout's own while it is on (types.ts ModeDef).
+struct Mode {
+  const char *id;
+  const char *name;
+  int8_t prefix;            // on-release commit key pressed first in a letter
+  int8_t key;               // key pressed while the prefix is down, or -1: the prefix alone holds it
+  bool untilRelease;        // ends when the prefix comes up; otherwise an Exit action ends it
+  const Action *keys;       // one per key; Type::None for keys that do nothing
+  const Action *whenModified;  // one per key, used while a Hold key holds a modifier
+                               // (Type::Inherit: as in keys), or nullptr
+  const Action *onRelease;  // held modes, when the mode put symbols in the letter (nullptr: commit)
 };
 
 struct Key {
@@ -69,6 +103,8 @@ struct Layout {
   bool timeoutCancels;       // timeoutAction: "cancel" (else commit)
   uint8_t keyCount;
   const Key *keys;           // in R1C1, R1C2, ... order: the index is the key id
+  uint8_t modeCount;
+  const Mode *modes;
 };
 
 enum class Together : uint8_t { None, Armed, Done };
@@ -87,6 +123,11 @@ struct State {
   char firstStroke[8];
   int8_t modAlone;
   Together together;
+  int8_t mode;       // index in layout.modes, or -1
+  int8_t prefix;     // on-release commit key pressed first in a letter, while down
+  bool prefixUsed;   // the prefix switched a mode on with the next key
+  int8_t modKey;     // the Hold key whose presses are counted, or -1
+  uint8_t modCount;  // its presses in a row, the current one included
 };
 
 // Text typed by one event (may hold BACKSPACE).

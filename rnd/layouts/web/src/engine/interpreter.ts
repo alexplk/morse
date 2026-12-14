@@ -3,7 +3,7 @@
 // state, so it maps 1:1 onto a C++ struct + function for the ESP32/nRF52 build.
 
 import { decode, pretty } from './morse';
-import type { Action, GestureEvent, KeyDef, KeyEvent, LayoutConfig, WaitEvent } from './types';
+import type { Action, GestureEvent, KeyDef, KeyEvent, KeyMod, LayoutConfig, ModeDef, NavKey, WaitEvent } from './types';
 
 /** Longest buffer before a letter is force-committed (longest Morse code is 7). */
 export const MAX_CODE = 7;
@@ -11,6 +11,20 @@ export const MAX_CODE = 7;
 export const UNKNOWN = '#';
 /** Emitted for "delete previous character". */
 export const BACKSPACE = '\b';
+
+/** Emitted for keys that aren't characters. The firmware maps them to HID key codes. */
+export const NAV_CODES: Record<NavKey, string> = {
+  left: '\x01',
+  right: '\x02',
+  up: '\x03',
+  down: '\x04',
+  backspace: '\b',
+};
+/** Keyboard modifier bits. A key sent with modifiers is preceded by the code 0x10 | bits. */
+export const MOD_BITS: Record<KeyMod, number> = { shift: 1, cmd: 2, alt: 4, ctrl: 8 };
+export const isModPrefix = (ch: string) => ch.charCodeAt(0) > 0x10 && ch.charCodeAt(0) <= 0x1f;
+export const navKeyOf = (ch: string): NavKey | undefined =>
+  (Object.keys(NAV_CODES) as NavKey[]).find((k) => NAV_CODES[k] === ch);
 
 export interface State {
   /** Pending Morse elements of the current letter. */
@@ -41,6 +55,16 @@ export interface State {
   chordLayer: string;
   /** Two on-release commit keys went down together: armed until the first comes up, then done. */
   together: 'armed' | 'done' | null;
+  /** The mode that is on (LayoutConfig.modes id). */
+  mode: string | null;
+  /** On-release commit key pressed first in a letter, while it is down: it can start a mode. */
+  prefix: string | null;
+  /** The prefix switched a mode on with the key after it, so coming up it types nothing. */
+  prefixUsed: boolean;
+  /** The `hold` key whose presses are being counted (held now, or tapped and waiting for the next press). */
+  modKey: string | null;
+  /** Presses of modKey in a row, the current one included. */
+  modCount: number;
 }
 
 export const initialState = (): State => ({
@@ -58,6 +82,11 @@ export const initialState = (): State => ({
   chord: [],
   chordLayer: 'base',
   together: null,
+  mode: null,
+  prefix: null,
+  prefixUsed: false,
+  modKey: null,
+  modCount: 0,
 });
 
 export interface StepResult {
@@ -70,8 +99,9 @@ export interface StepResult {
 
 export const isWait = (e: GestureEvent): e is WaitEvent => 'wait' in e;
 
-/** Something the timeout would act on: an incomplete letter or an armed layer. */
-export const hasPending = (s: State): boolean => s.buffer !== '' || s.oneShot !== null || s.letterLayer !== null;
+/** Something the timeout would act on: an incomplete letter, an armed layer or a tapped modifier. */
+export const hasPending = (s: State): boolean =>
+  s.buffer !== '' || s.oneShot !== null || s.letterLayer !== null || s.modKey !== null;
 
 /** Whether the timeout can fire now: it is enabled, something is pending, and no key is held. */
 export const canExpire = (layout: LayoutConfig, s: State): boolean =>
@@ -94,7 +124,23 @@ export function commitBranch(action: Action & { type: 'commit' }, s: State): Act
 }
 
 export const isIdle = (s: State): boolean =>
-  s.buffer === '' && s.held.length === 0 && s.oneShot === null && s.letterLayer === null && s.chord.length === 0;
+  s.buffer === '' &&
+  s.held.length === 0 &&
+  s.oneShot === null &&
+  s.letterLayer === null &&
+  s.chord.length === 0 &&
+  s.mode === null &&
+  s.modKey === null;
+
+export const modeById = (layout: LayoutConfig, id: string | null): ModeDef | undefined =>
+  id === null ? undefined : layout.modes?.find((m) => m.id === id);
+
+/** What the key does now: its action in the mode that is on, or in the active layer. */
+export function currentAction(layout: LayoutConfig, s: State, key: KeyDef): Action {
+  const mode = modeById(layout, s.mode);
+  if (mode) return modeAction(mode, key.id, heldMods(layout, s));
+  return actionFor(key, activeLayer(layout, s));
+}
 
 // ---------------------------------------------------------------------------
 
@@ -128,7 +174,7 @@ export function describeAction(a: Action): string {
     case 'elements':
       return `${pretty(a.value)}${a.commit ? ' + commit' : ''}`;
     case 'commit':
-      return a.repeat ? `double commit (${a.repeat})` : 'commit';
+      return a.repeat ? `double commit (${a.repeat})` : a.pad ? `commit, padded to ${a.pad}` : 'commit';
     case 'layer':
       return `${a.layer} for the ${a.scope}`;
     case 'modifier':
@@ -139,6 +185,12 @@ export function describeAction(a: Action): string {
       return 'space';
     case 'backspace':
       return 'backspace';
+    case 'key':
+      return a.key;
+    case 'hold':
+      return `modifiers by presses (${a.mods.join(', ')})`;
+    case 'exit':
+      return 'exit mode';
     case 'none':
       return 'nothing';
   }
@@ -259,6 +311,11 @@ function apply(ctx: Ctx, action: Action) {
           note(ctx, () => (branch === action.whenEmpty ? 'first in letter' : 'after a shifted stroke'));
           apply(ctx, branch);
         } else {
+          if (action.pad && s.buffer !== '' && s.buffer.length < action.pad) {
+            const fill = s.buffer.endsWith('.') ? '-' : '.';
+            s.buffer += fill.repeat(action.pad - s.buffer.length);
+            note(ctx, () => `pad → ${pretty(s.buffer)}`);
+          }
           if (action.repeat && s.buffer !== '') {
             const again = action.repeat === 'all' ? s.buffer : action.repeat === 'first' ? s.firstStroke : s.lastStroke;
             s.buffer = action.repeat === 'first' ? again + s.buffer : s.buffer + again;
@@ -297,11 +354,35 @@ function apply(ctx: Ctx, action: Action) {
         emit(ctx, BACKSPACE);
       }
       return;
+    case 'key': {
+      flush(ctx);
+      const bits = heldMods(layout, s);
+      emit(ctx, (bits ? String.fromCharCode(0x10 | bits) : '') + NAV_CODES[action.key]);
+      return;
+    }
+    case 'exit':
+      note(ctx, () => `${modeById(layout, s.mode)?.name ?? 'mode'} off`);
+      s.mode = null;
+      s.modKey = null;
+      s.modCount = 0;
+      return;
+    case 'hold':
     case 'modifier':
     case 'none':
       return;
   }
 }
+
+/** Keyboard modifiers held now: the counted `hold` key, if it is down. */
+export function heldMods(layout: LayoutConfig, s: State): number {
+  const a = s.modKey && s.held.includes(s.modKey) ? modeById(layout, s.mode)?.keys[s.modKey] : undefined;
+  if (a?.type !== 'hold') return 0;
+  return a.mods.reduce((bits, m, i) => (s.modCount & (1 << i) ? bits | MOD_BITS[m] : bits), 0);
+}
+
+/** A key's action in a mode: `whenModified` while a modifier is held, else `keys`. */
+export const modeAction = (mode: ModeDef, id: string, mods: number): Action =>
+  (mods ? mode.whenModified?.[id] : undefined) ?? mode.keys[id] ?? { type: 'none' };
 
 function findChord(layout: LayoutConfig, ids: string[], layer: string) {
   const chords = layout.chords ?? [];
@@ -340,6 +421,104 @@ function releaseCommit(key: KeyDef): (Action & { type: 'commit' }) | null {
   return a.type === 'commit' && a.onRelease ? a : null;
 }
 
+/** Two on-release commit keys went down together: act once, when the first comes up. Returns whether it handled the release. */
+function togetherUp(ctx: Ctx, action: Action & { type: 'commit' }): boolean {
+  const { s, layout } = ctx;
+  if (s.together === 'armed') {
+    s.together = 'done';
+    const other = s.held.map((id) => releaseCommit(keyById(layout, id)!)).find((a) => a?.together);
+    const both = action.together ?? other?.together;
+    note(ctx, () => `together: ${both ? describeAction(both) : 'nothing'}`);
+    if (both) apply(ctx, both);
+    return true;
+  }
+  if (s.together === 'done') {
+    if (!s.held.some((id) => releaseCommit(keyById(layout, id)!))) s.together = null;
+    note(ctx, () => 'released (already acted together)');
+    return true;
+  }
+  return false;
+}
+
+/** An on-release commit key pressed first in a letter, nothing else down, and modes start with it. */
+const startsPrefix = (layout: LayoutConfig, s: State, key: KeyDef) =>
+  isLetterEmpty(s) &&
+  s.held.length === 1 &&
+  s.mode === null &&
+  (layout.modes ?? []).some((m) => m.enter.prefix === key.id);
+
+/** A key went down while a mode is on. */
+function modeDown(ctx: Ctx, mode: ModeDef, key: KeyDef) {
+  const { s, layout } = ctx;
+  // In a held mode the other commit key still pairs with the prefix (⏎ and ⏎⏎ together).
+  const commitKey = releaseCommit(key);
+  if (mode.until === 'release' && commitKey && s.prefix && key.id !== s.prefix) {
+    const prefix = releaseCommit(keyById(layout, s.prefix)!);
+    if ((commitKey.together || prefix?.together) && s.together === null) {
+      s.together = 'armed';
+      note(ctx, () => 'commit keys together');
+    }
+    return;
+  }
+  const action = modeAction(mode, key.id, heldMods(layout, s));
+  if (action.type === 'hold') {
+    s.modCount = s.modKey === key.id ? s.modCount + 1 : 1;
+    s.modKey = key.id;
+    s.modAlone = key.id;
+    note(ctx, () => `[${mode.name}] press ${s.modCount}: modifiers ${heldMods(layout, s)}`);
+    return;
+  }
+  note(ctx, () => `[${mode.name}] ${describeAction(action)}`);
+  s.modAlone = null;
+  // A key pressed with the modifier key up ends the count.
+  if (s.modKey && !s.held.includes(s.modKey)) {
+    s.modKey = null;
+    s.modCount = 0;
+  }
+  ctx.layer = 'base';
+  apply(ctx, action);
+}
+
+/** A key came up while a mode is on (not the prefix). */
+function modeUp(ctx: Ctx, mode: ModeDef, key: KeyDef) {
+  const { s } = ctx;
+  const commitKey = releaseCommit(key);
+  if (mode.until === 'release' && commitKey && togetherUp(ctx, commitKey)) return;
+  if (mode.keys[key.id]?.type !== 'hold' || s.modKey !== key.id) return;
+  if (s.modAlone === key.id) {
+    note(ctx, () => `tapped ${s.modCount}: press again to count on`);
+  } else {
+    // It held modifiers for other keys: the count starts over.
+    s.modKey = null;
+    s.modCount = 0;
+  }
+  s.modAlone = null;
+}
+
+/** The prefix came up: end a held mode (typing what it collected), or act as its own commit. */
+function releasePrefix(ctx: Ctx, key: KeyDef) {
+  const { s, layout } = ctx;
+  const action = releaseCommit(key)!;
+  const mode = modeById(layout, s.mode);
+  const used = s.prefixUsed;
+  s.prefix = null;
+  s.prefixUsed = false;
+  if (mode?.until === 'release') {
+    s.mode = null;
+    s.modKey = null;
+    s.modCount = 0;
+    note(ctx, () => `${mode.name} off`);
+  }
+  if (togetherUp(ctx, action)) return;
+  if (mode?.until === 'release') {
+    if (s.buffer !== '') apply(ctx, mode.onRelease ?? { type: 'commit' });
+    else if (!used) apply(ctx, action);
+    return;
+  }
+  if (used) return; // switched a persistent mode on
+  apply(ctx, action);
+}
+
 /** Apply one key event. `trace` = false skips building notes (used by the analyzer's search). */
 export function step(layout: LayoutConfig, state: State, ev: KeyEvent, trace = true): StepResult {
   const s: State = { ...state, held: [...state.held], chord: [...state.chord] };
@@ -353,6 +532,22 @@ export function step(layout: LayoutConfig, state: State, ev: KeyEvent, trace = t
     const idx = index(layout);
     s.held.push(key.id);
     s.held.sort((a, b) => idx.get(a)!.order - idx.get(b)!.order);
+
+    // The key after a prefix can switch a mode on (and does nothing else).
+    if (s.prefix && !s.prefixUsed && s.buffer === '' && key.id !== s.prefix) {
+      const trigger = layout.modes?.find((m) => m.enter.prefix === s.prefix && m.enter.key === key.id);
+      if (trigger) {
+        s.mode = trigger.id;
+        s.prefixUsed = true;
+        note(ctx, () => `${trigger.name} on`);
+        return { state: s, out: ctx.out, notes: ctx.notes };
+      }
+    }
+    const mode = modeById(layout, s.mode);
+    if (mode) {
+      modeDown(ctx, mode, key);
+      return { state: s, out: ctx.out, notes: ctx.notes };
+    }
 
     if (mod) {
       s.modAlone = mod.mode === 'hold' ? null : key.id;
@@ -369,7 +564,13 @@ export function step(layout: LayoutConfig, state: State, ev: KeyEvent, trace = t
       const layer = takeLayer(ctx);
       ctx.layer = layer;
       const action = actionFor(key, layer);
-      if (action.type === 'commit' && action.onRelease) {
+      if (action.type === 'commit' && action.onRelease && startsPrefix(layout, s, key)) {
+        s.prefix = key.id;
+        s.prefixUsed = false;
+        const held = layout.modes?.find((m) => m.enter.prefix === key.id && !m.enter.key);
+        if (held) s.mode = held.id;
+        note(ctx, () => (held ? `${held.name} on while held` : 'commit on release, or a mode'));
+      } else if (action.type === 'commit' && action.onRelease) {
         const other = s.held.find((id) => id !== key.id && releaseCommit(keyById(layout, id)!));
         if (other && (action.together || releaseCommit(keyById(layout, other)!)?.together) && s.together === null) {
           s.together = 'armed';
@@ -405,20 +606,13 @@ export function step(layout: LayoutConfig, state: State, ev: KeyEvent, trace = t
         s.oneShotKey = null; // tapped: stays armed for the next stroke
         note(ctx, () => `${layer} for the next stroke`);
       }
+    } else if (layout.resolve === 'press' && key.id === s.prefix) {
+      releasePrefix(ctx, key);
+    } else if (layout.resolve === 'press' && modeById(layout, s.mode)) {
+      modeUp(ctx, modeById(layout, s.mode)!, key);
     } else if (layout.resolve === 'press' && releaseCommit(key)) {
       const action = releaseCommit(key)!;
-      if (s.together === 'armed') {
-        s.together = 'done';
-        const other = s.held.map((id) => releaseCommit(keyById(layout, id)!)).find((a) => a?.together);
-        const both = action.together ?? other?.together;
-        note(ctx, () => `together: ${both ? describeAction(both) : 'nothing'}`);
-        if (both) apply(ctx, both);
-      } else if (s.together === 'done') {
-        if (!s.held.some((id) => releaseCommit(keyById(layout, id)!))) s.together = null;
-        note(ctx, () => 'released (already acted together)');
-      } else {
-        apply(ctx, action);
-      }
+      if (!togetherUp(ctx, action)) apply(ctx, action);
     } else if (layout.resolve === 'chord') {
       const stillDown = s.held.some((id) => !modifierOf(keyById(layout, id)!));
       if (!stillDown && s.chord.length > 0) resolveChord(ctx);
@@ -439,6 +633,11 @@ export function expire(layout: LayoutConfig, state: State, trace = true): StepRe
   if (s.oneShot) {
     note(ctx, () => `one-shot ${s.oneShot} dropped`);
     clearOneShot(s);
+  }
+  if (s.modKey) {
+    note(ctx, () => 'modifier count dropped');
+    s.modKey = null;
+    s.modCount = 0;
   }
   if (s.buffer !== '') {
     if (layout.timeoutAction === 'cancel') {
@@ -471,6 +670,39 @@ export function run(layout: LayoutConfig, events: GestureEvent[]): { state: Stat
 }
 
 export function applyOutput(text: string, out: string): string {
-  for (const ch of out) text = ch === BACKSPACE ? text.slice(0, -1) : text + ch;
+  for (const ch of out) {
+    if (ch !== BACKSPACE) {
+      text += ch;
+      continue;
+    }
+    // Backspace with modifiers, as on a Mac: option deletes a word, command the line.
+    let mods = 0;
+    if (text && isModPrefix(text[text.length - 1])) {
+      mods = text.charCodeAt(text.length - 1) & 0x0f;
+      text = text.slice(0, -1);
+    }
+    if (mods & MOD_BITS.cmd) text = text.slice(0, text.lastIndexOf('\n') + 1);
+    else if (mods & MOD_BITS.alt) text = text.replace(/\S*\s*$/, '');
+    else {
+      // A key with modifiers goes as one.
+      const cut = text.length >= 2 && isModPrefix(text[text.length - 2]) ? 2 : 1;
+      text = text.slice(0, -cut);
+    }
+  }
   return text;
+}
+
+/** Output text split into characters and non-character keys (with their modifier bits). */
+export function outputTokens(text: string): ({ ch: string } | { key: NavKey; mods: number })[] {
+  const tokens: ({ ch: string } | { key: NavKey; mods: number })[] = [];
+  let mods = 0;
+  for (const ch of text) {
+    if (isModPrefix(ch)) mods = ch.charCodeAt(0) & 0x0f;
+    else {
+      const key = navKeyOf(ch);
+      tokens.push(key ? { key, mods } : { ch });
+      mods = 0;
+    }
+  }
+  return tokens;
 }

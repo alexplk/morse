@@ -262,6 +262,15 @@ textarea {
   white-space: pre-wrap;
   word-break: break-all;
 }
+.output .out-key {
+  display: inline-block;
+  margin: 0 2px;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 0.8em;
+  color: var(--accent-2);
+}
 .output .unknown {
   color: var(--danger);
   font-weight: 700;
@@ -674,6 +683,54 @@ td {
   margin-right: 3px;
   color: var(--muted);
   letter-spacing: 0;
+}
+/* Modes, under the cheat sheet: each mode's keys on a small keypad. */
+.modes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px 12px;
+}
+.mode-card {
+  padding: 8px;
+  background: var(--panel-2);
+  border-radius: 5px;
+}
+.mode-card p {
+  margin: 4px 0 8px;
+  line-height: 1.4;
+}
+.mode-name {
+  font-weight: 700;
+}
+.mode-grid {
+  display: grid;
+  gap: 4px;
+}
+.mode-key {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 4px 2px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  min-height: 40px;
+}
+.mode-key b {
+  font-size: 15px;
+}
+.mode-key small {
+  font-size: 10px;
+  color: var(--muted);
+  text-align: center;
+}
+.mode-key small.mode-enter {
+  color: var(--accent-2);
+}
+.mode-key.enter {
+  border-color: var(--accent-2);
+}
+.mode-key.unused {
+  opacity: 0.5;
 }
 /* An easy roll: its presses share one pill, split by a line. */
 .ks-roll {

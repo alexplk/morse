@@ -33,17 +33,44 @@ static const char *const KEY_NAMES[] = {"R1C1", "R1C2", "R1C3", "R2C1", "R2C2", 
 static const uint8_t HID_REPORT[] = {TUD_HID_REPORT_DESC_KEYBOARD()};
 static Adafruit_USBD_HID usbKeyboard;
 
-// Characters waiting to be typed. Each is a press report, then a release report,
+// Key presses waiting to be sent. Each is a press report, then a release report,
 // sent as the host takes them, so a burst (letter plus space) isn't dropped.
-static char queue[64];
+struct Press {
+  uint8_t modifier;  // HID modifier bits (KEYBOARD_MODIFIER_...)
+  uint8_t keycode;   // HID key code
+};
+static Press queue[64];
+static const uint8_t QUEUE_SIZE = sizeof(queue) / sizeof(queue[0]);
 static uint8_t queueHead = 0, queueLen = 0;
 static bool keyDownSent = false;
 
-static void enqueue(char c) {
-  if (queueLen == sizeof(queue)) return;
-  queue[(queueHead + queueLen) % sizeof(queue)] = c;
+static void enqueue(uint8_t modifier, uint8_t keycode) {
+  if (queueLen == QUEUE_SIZE) return;
+  queue[(queueHead + queueLen) % QUEUE_SIZE] = Press{modifier, keycode};
   queueLen++;
 }
+
+// ASCII to HID key code, and whether it needs shift, for a US layout.
+static const uint8_t ASCII_KEYS[128][2] = {HID_ASCII_TO_KEYCODE};
+
+// The interpreter's modifier bits as HID modifier bits.
+static uint8_t hidModifier(uint8_t bits) {
+  return (bits & kb::MOD_SHIFT ? KEYBOARD_MODIFIER_LEFTSHIFT : 0) | (bits & kb::MOD_CMD ? KEYBOARD_MODIFIER_LEFTGUI : 0) |
+         (bits & kb::MOD_ALT ? KEYBOARD_MODIFIER_LEFTALT : 0) | (bits & kb::MOD_CTRL ? KEYBOARD_MODIFIER_LEFTCTRL : 0);
+}
+
+// HID key code for one of the interpreter's non-character keys, or 0.
+static uint8_t navKey(char c) {
+  switch (c) {
+    case kb::KEY_LEFT: return HID_KEY_ARROW_LEFT;
+    case kb::KEY_RIGHT: return HID_KEY_ARROW_RIGHT;
+    case kb::KEY_UP: return HID_KEY_ARROW_UP;
+    case kb::KEY_DOWN: return HID_KEY_ARROW_DOWN;
+    default: return 0;
+  }
+}
+
+static bool isModPrefix(char c) { return (uint8_t)c > kb::MOD_PREFIX && (uint8_t)c <= (kb::MOD_PREFIX | 0x0f); }
 
 // What to send for an interpreter character, or 0 for nothing. Morse has no
 // case: letters are typed lowercase. US keyboard layout on the computer.
@@ -62,10 +89,11 @@ static void serviceKeyboard() {
     return;
   }
   if (queueLen == 0) return;
-  const char c = queue[queueHead];
-  queueHead = (queueHead + 1) % sizeof(queue);
+  const Press p = queue[queueHead];
+  queueHead = (queueHead + 1) % QUEUE_SIZE;
   queueLen--;
-  usbKeyboard.keyboardPress(0, c);
+  uint8_t keys[6] = {p.keycode, 0, 0, 0, 0, 0};
+  usbKeyboard.keyboardReport(0, p.modifier, keys);
   keyDownSent = true;
 }
 
@@ -81,14 +109,33 @@ static void printTyped(const kb::Output &out) {
     const char c = out.text[i];
     if (c == '\n') Serial.print("\\n");
     else if (c == kb::BACKSPACE) Serial.print("\\b");
+    else if (isModPrefix(c)) Serial.printf("<mods %d>", c & 0x0f);
+    else if (c == kb::KEY_LEFT) Serial.print("<left>");
+    else if (c == kb::KEY_RIGHT) Serial.print("<right>");
+    else if (c == kb::KEY_UP) Serial.print("<up>");
+    else if (c == kb::KEY_DOWN) Serial.print("<down>");
     else Serial.print(c);
   }
 }
 
 static void handle(const kb::Output &out) {
+  uint8_t mods = 0;  // from a modifier prefix, for the key after it
   for (uint8_t i = 0; i < out.len; i++) {
-    const char c = hidChar(out.text[i]);
-    if (c) enqueue(c);
+    const char c = out.text[i];
+    if (isModPrefix(c)) {
+      mods = c & 0x0f;
+      continue;
+    }
+    uint8_t modifier = hidModifier(mods);
+    mods = 0;
+    uint8_t keycode = navKey(c);
+    if (!keycode) {
+      const char h = hidChar(c);
+      if (!h) continue;
+      keycode = ASCII_KEYS[(uint8_t)h][1];
+      if (ASCII_KEYS[(uint8_t)h][0]) modifier |= KEYBOARD_MODIFIER_LEFTSHIFT;
+    }
+    enqueue(modifier, keycode);
   }
 }
 

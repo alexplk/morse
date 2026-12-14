@@ -1,5 +1,5 @@
 import { pretty } from '../engine/morse';
-import { actionFor, activeLayer, commitBranch, keyById, type State } from '../engine/interpreter';
+import { actionFor, activeLayer, commitBranch, heldMods, keyById, modeAction, modeById, type State } from '../engine/interpreter';
 import type { Action, KeyDef, LayoutConfig } from '../engine/types';
 
 export function actionLabel(a: Action): string {
@@ -18,10 +18,19 @@ export function actionLabel(a: Action): string {
       return '␣';
     case 'backspace':
       return '⌫';
+    case 'key':
+      return NAV_ARROWS[a.key];
+    case 'hold':
+      return a.mods.map((m) => MOD_SYMBOLS[m]).join('');
+    case 'exit':
+      return '✕';
     case 'none':
       return '';
   }
 }
+
+export const NAV_ARROWS = { left: '←', right: '→', up: '↑', down: '↓', backspace: '⌫' } as const;
+export const MOD_SYMBOLS = { shift: '⇧', cmd: '⌘', alt: '⌥', ctrl: '⌃' } as const;
 
 export function actionName(a: Action): string {
   switch (a.type) {
@@ -36,6 +45,12 @@ export function actionName(a: Action): string {
       return `${a.layer} · ${a.mode}`;
     case 'char':
       return `char ${a.value}`;
+    case 'key':
+      return a.key;
+    case 'hold':
+      return `modifiers by presses: ${a.mods.join(', ')}`;
+    case 'exit':
+      return 'exit mode';
     case 'none':
       return '';
     default:
@@ -67,6 +82,12 @@ export function shortName(a: Action): string {
       return a.layer;
     case 'char':
       return a.value;
+    case 'key':
+      return a.key;
+    case 'hold':
+      return a.mods.map((m, i) => `${1 << i}${MOD_SYMBOLS[m]}`).join(' ');
+    case 'exit':
+      return 'exit';
     case 'none':
       return '';
     default:
@@ -100,6 +121,14 @@ export function keyFace(layout: LayoutConfig, key: KeyDef, state?: State): KeyFa
   if (!state) {
     const base = key.layers.base;
     return { main: keyLabel(key), sub: base.type === 'elements' ? alts() || shortName(base) : shortName(base), mode: false, latched: false };
+  }
+
+  // In a mode every key shows what it does there.
+  const mode = modeById(layout, state.mode);
+  if (mode) {
+    const a = modeAction(mode, key.id, heldMods(layout, state));
+    const prefix = state.prefix === key.id;
+    return { main: prefix ? '' : actionLabel(a), sub: prefix ? mode.name : shortName(a), mode: true, latched: prefix };
   }
 
   const layer = activeLayer(layout, state);

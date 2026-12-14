@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import morseTree from '../assets/morse-tree.png';
 import { CheatSheet } from '../components/CheatSheet';
 import { KeyGrid } from '../components/KeyGrid';
-import { bindLabel, keyLabelById } from '../components/labels';
+import { bindLabel, keyLabelById, MOD_SYMBOLS, NAV_ARROWS } from '../components/labels';
 import { DEFAULT_EFFORT, type EffortModel } from '../engine/effort';
 import {
   activeLayer,
@@ -14,6 +14,10 @@ import {
   isWait,
   keyById,
   keyByBind,
+  MOD_BITS,
+  modeById,
+  NAV_CODES,
+  outputTokens,
   type State,
   UNKNOWN,
 } from '../engine/interpreter';
@@ -51,6 +55,12 @@ const MAX_LOG = 500;
  */
 type InputMode = 'keys' | 'text';
 const MODE_KEY = 'capture-mode';
+const ARROW_KEYS: Record<string, keyof typeof NAV_CODES> = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
+const modSymbols = (bits: number) =>
+  (Object.keys(MOD_BITS) as (keyof typeof MOD_BITS)[])
+    .filter((m) => bits & MOD_BITS[m])
+    .map((m) => MOD_SYMBOLS[m])
+    .join('');
 const savedMode = (): InputMode => (localStorage.getItem(MODE_KEY) === 'text' ? 'text' : 'keys');
 
 export function Playground({ layout, effort = DEFAULT_EFFORT }: { layout: LayoutConfig; effort?: EffortModel }) {
@@ -122,10 +132,22 @@ export function Playground({ layout, effort = DEFAULT_EFFORT }: { layout: Layout
   }, [sim.n, armed, timeoutMs, dispatch]);
 
   const onKey = (e: React.KeyboardEvent, down: boolean) => {
-    if (e.metaKey || e.ctrlKey) return;
+    if (mode === 'text' && ARROW_KEYS[e.key]) {
+      // Arrows from a Morse keyboard's arrows mode, modifiers and all.
+    } else if (e.metaKey || e.ctrlKey) return;
     if (mode === 'text') {
       if (!down) return;
-      const out = e.key === 'Backspace' ? BACKSPACE : e.key === 'Enter' ? '\n' : e.key.length === 1 ? e.key.toUpperCase() : '';
+      const arrow = ARROW_KEYS[e.key];
+      const mods = (e.shiftKey ? MOD_BITS.shift : 0) | (e.metaKey ? MOD_BITS.cmd : 0) | (e.altKey ? MOD_BITS.alt : 0);
+      const out = arrow
+        ? (mods ? String.fromCharCode(0x10 | mods) : '') + NAV_CODES[arrow]
+        : e.key === 'Backspace'
+          ? BACKSPACE
+          : e.key === 'Enter'
+            ? '\n'
+            : e.key.length === 1
+              ? e.key.toUpperCase()
+              : '';
       if (!out) return;
       e.preventDefault();
       type(out);
@@ -224,12 +246,20 @@ export function Playground({ layout, effort = DEFAULT_EFFORT }: { layout: Layout
             </button>
           </div>
           <div className="output">
-            {sim.text.split(UNKNOWN).map((part, i) => (
-              <span key={i}>
-                {i > 0 && <span className="unknown" title="not a Morse character">_</span>}
-                {part}
-              </span>
-            ))}
+            {outputTokens(sim.text).map((t, i) =>
+              'key' in t ? (
+                <span key={i} className="out-key" title={`${t.key} key`}>
+                  {modSymbols(t.mods)}
+                  {NAV_ARROWS[t.key]}
+                </span>
+              ) : t.ch === UNKNOWN ? (
+                <span key={i} className="unknown" title="not a Morse character">
+                  _
+                </span>
+              ) : (
+                <span key={i}>{t.ch}</span>
+              ),
+            )}
             <span className="pending">{pretty(sim.state.buffer)}</span>
             <span className="caret" />
           </div>
@@ -237,6 +267,11 @@ export function Playground({ layout, effort = DEFAULT_EFFORT }: { layout: Layout
             <span>
               layer <b className={layer !== 'base' ? 'hl' : ''}>{layer}</b>
             </span>
+            {layout.modes && (
+              <span>
+                mode <b className={sim.state.mode ? 'hl' : ''}>{modeById(layout, sim.state.mode)?.name ?? '–'}</b>
+              </span>
+            )}
             <span>
               buffer <b>{pretty(sim.state.buffer) || '∅'}</b>
             </span>

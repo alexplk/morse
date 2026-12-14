@@ -17,7 +17,9 @@ export type Action =
    * the letter's last stroke (· ·– → · ·– ·–), `first` its first stroke, right after itself
    * (· ·– → · · ·–), `all` the whole letter (· ·– → · ·– · ·–). With `together`, pressing it
    * together with another on-release commit key (both down at once) does that action
-   * instead of either commit, once, when the first of them comes up.
+   * instead of either commit, once, when the first of them comes up. With `pad`, a
+   * letter shorter than that is filled up with the opposite of its last element first
+   * (· · with pad 5 → · · – – –, the digit 2).
    */
   | {
       type: 'commit';
@@ -28,6 +30,7 @@ export type Action =
       onRelease?: boolean;
       repeat?: 'first' | 'last' | 'all';
       together?: Action;
+      pad?: number;
     }
   /** Arm `layer` for the next stroke only (stroke) or until the letter ends (letter). */
   | { type: 'layer'; layer: string; scope: 'stroke' | 'letter' }
@@ -38,9 +41,43 @@ export type Action =
   | { type: 'space' }
   /** Cancel the pending letter, or delete the last character when nothing is pending. */
   | { type: 'backspace' }
+  /** A key that isn't a character (an arrow, backspace), with the keyboard modifiers held at the time. */
+  | { type: 'key'; key: NavKey }
+  /**
+   * A keyboard modifier key that counts presses: pressed n times in a row (taps, the
+   * last one held, each within the timeout), it holds the modifiers whose bits are set
+   * in n, bit i being mods[i]. With ['shift', 'alt', 'cmd']: 1 shift, 2 option,
+   * 3 shift option, 4 command ... 7 all three. Only while that last press is held.
+   */
+  | { type: 'hold'; mods: KeyMod[] }
+  /** Leave the persistent mode. */
+  | { type: 'exit' }
   | { type: 'none' };
 
 export type ModifierMode = 'hold' | 'oneshot' | 'both';
+export type NavKey = 'left' | 'right' | 'up' | 'down' | 'backspace';
+export type KeyMod = 'shift' | 'cmd' | 'alt' | 'ctrl';
+
+/**
+ * A set of key actions that replaces the layout's own while it is on. It starts with
+ * an on-release commit key (`enter.prefix`) pressed first in a letter: by itself, or
+ * followed by `enter.key` while the prefix is still down (that key only switches the
+ * mode on). `until: 'release'` ends it when the prefix comes up; `'exit'` keeps it on
+ * until an `exit` action.
+ */
+export interface ModeDef {
+  id: string;
+  name: string;
+  description?: string;
+  enter: { prefix: string; key?: string };
+  until: 'release' | 'exit';
+  /** Action per key id; keys not listed do nothing. */
+  keys: Record<string, Action>;
+  /** Actions that replace `keys` while a `hold` key holds a modifier. */
+  whenModified?: Record<string, Action>;
+  /** Held modes: what the prefix coming up does when the mode put symbols in the letter (default commit). */
+  onRelease?: Action;
+}
 
 export type Finger = 'thumb' | 'index' | 'middle' | 'ring' | 'pinky';
 export type Hand = 'L' | 'R';
@@ -97,6 +134,8 @@ export interface LayoutConfig {
   timeoutAction?: 'commit' | 'cancel';
   keys: KeyDef[];
   chords?: ChordDef[];
+  /** Modes, in the order their triggers are looked up. */
+  modes?: ModeDef[];
   /** Changes to the cheat sheet's complexity rules (engine/complexity.ts RULES) for this layout. */
   scoring?: Partial<Rules>;
 }

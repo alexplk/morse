@@ -1,4 +1,4 @@
-import type { Action, Finger, KeyDef, LayoutConfig } from '../engine/types';
+import type { Action, Finger, KeyDef, LayoutConfig, ModeDef } from '../engine/types';
 
 const el = (value: string, commit = false): Action => (commit ? { type: 'elements', value, commit } : { type: 'elements', value });
 const COMMIT: Action = { type: 'commit' };
@@ -21,6 +21,44 @@ const DOUBLE_LAST: Action = {
   whenEmpty: { type: 'backspace' },
   together: { type: 'char', value: '\n' },
 };
+// Modes for the double-last layouts (·– ⏎⏎ –· on top, · ⏎ – below). Each is plain
+// data: change the keys here, or add a mode and list it in a layout's `modes`.
+
+/** Hold ⏎⏎, tap · or – 1 to 5 times, release: filled up to 5 with the opposite (⏎⏎ · · = 2). */
+const NUMBERS: ModeDef = {
+  id: 'numbers',
+  name: 'Numbers',
+  description: 'Hold ⏎⏎, tap · or – 1 to 5 times, release: the rest is filled with the opposite. ⏎⏎ · · = · · – – – = 2, ⏎⏎ – – – = 8.',
+  enter: { prefix: 'r1c2' },
+  until: 'release',
+  keys: { r2c1: el('.'), r2c3: el('-') },
+  onRelease: { type: 'commit', pad: 5 },
+};
+
+/**
+ * Hold ⏎ and press ·: arrow keys until ·– (exit). –· counts presses into modifiers,
+ * in binary: held on the 1st press shift, 2nd option, 3rd shift option, 4th command
+ * ... 7th all three. While a modifier is held ·– is backspace, so it takes them too.
+ */
+const ARROWS: ModeDef = {
+  id: 'arrows',
+  name: 'Arrows',
+  description:
+    'Hold ⏎ and press ·. ↑ on ⏎⏎, ← ↓ → on the bottom row, ·– exits. –· counts presses into modifiers, holding the last: ' +
+    '1 shift, 2 option, 3 shift option, 4 command … 7 all three. With a modifier held, ·– is backspace (4 presses + ·–: delete to line start).',
+  enter: { prefix: 'r2c2', key: 'r2c1' },
+  until: 'exit',
+  keys: {
+    r1c1: { type: 'exit' },
+    r1c2: { type: 'key', key: 'up' },
+    r1c3: { type: 'hold', mods: ['shift', 'alt', 'cmd'] },
+    r2c1: { type: 'key', key: 'left' },
+    r2c2: { type: 'key', key: 'down' },
+    r2c3: { type: 'key', key: 'right' },
+  },
+  whenModified: { r1c1: { type: 'key', key: 'backspace' } },
+};
+
 /** Pause that finishes an incomplete letter. */
 const TIMEOUT = { timeoutMs: 500, timeoutAction: 'commit' } as const;
 
@@ -147,6 +185,7 @@ export const dotDashDoubleLast1: LayoutConfig = {
     'dot-dash-commit 2 plus a double commit on the top middle key: it commits like ⏎ but repeats the last stroke first ' +
     '(· ⏎⏎ = I, – ⏎⏎ = M, ·– ⏎⏎ = ·–·–, –· ⏎⏎ = C, · · ⏎⏎ = S). Both act on release and can roll with the last symbol. ' +
     'On an empty letter ⏎ is a space and ⏎⏎ a backspace; ⏎ and ⏎⏎ pressed together are a return. ' +
+    'Pressed first in a letter, ⏎⏎ and ⏎ start modes: hold ⏎⏎ for numbers, ⏎ then · for arrows. ' +
     'A 500 ms pause cancels an incomplete letter.',
   keys: [
     key(1, 1, el('.-')),
@@ -160,11 +199,13 @@ export const dotDashDoubleLast1: LayoutConfig = {
   // row too (– ⏎⏎ · = D is one motion), and an extra stroke costs 1 or its other
   // deductions, not both (· · ⏎⏎ = S is 90%, ·– · ⏎⏎ = L is 80%).
   scoring: { freeKeys: 1, rollSameRow: true, extraKeyStacks: false },
+  modes: [NUMBERS, ARROWS],
 };
 
 export const dotDashDoubleLast2: LayoutConfig = {
   ...dotDashDoubleLast1,
   scoring: undefined,
+  modes: undefined,
   id: 'dot-dash-double-last-2',
   name: 'dot-dash-double-last 2',
   description:
@@ -185,6 +226,7 @@ export const dotDashDoubleLast2: LayoutConfig = {
 export const dotDashDoubleFirst1: LayoutConfig = {
   ...dotDashDoubleLast1,
   scoring: undefined,
+  modes: undefined,
   id: 'dot-dash-double-first-1',
   name: 'dot-dash-double-first 1',
   description:
@@ -199,6 +241,7 @@ export const dotDashDoubleFirst1: LayoutConfig = {
 export const dotDashDoubleAll: LayoutConfig = {
   ...dotDashDoubleLast1,
   scoring: undefined,
+  modes: undefined,
   id: 'dot-dash-double-all',
   name: 'dot-dash-double all',
   description:

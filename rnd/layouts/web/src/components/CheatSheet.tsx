@@ -5,7 +5,7 @@ import type { EffortModel } from '../engine/effort';
 import { actionFor, activeLayer, commitBranch, feed, initialState, isWait, keyById } from '../engine/interpreter';
 import { encode, MORSE, pretty } from '../engine/morse';
 import type { GestureEvent, LayoutConfig } from '../engine/types';
-import { actionLabel } from './labels';
+import { actionLabel, shortName } from './labels';
 
 const LETTERS = MORSE.map(([, c]) => c).filter((c) => /[A-Z]/.test(c));
 const DIGITS = MORSE.map(([, c]) => c).filter((c) => /[0-9]/.test(c));
@@ -258,6 +258,41 @@ export function CheatSheet({ layout, effort }: { layout: LayoutConfig; effort: E
       {section('Letters', LETTERS)}
       {section('Numbers', DIGITS)}
       {section('Symbols', SYMBOLS)}
+      {layout.modes && layout.modes.length > 0 && (
+        <>
+          <h4>Modes</h4>
+          <div className="modes">
+            {layout.modes.map((m) => (
+              <div key={m.id} className="mode-card">
+                <div className="mode-name">
+                  {m.name} <span className="muted">· {m.until === 'release' ? 'while held' : 'until exit'}</span>
+                </div>
+                {m.description && <p className="muted small">{m.description}</p>}
+                <div className="mode-grid" style={{ gridTemplateColumns: `repeat(${layout.cols}, 1fr)` }}>
+                  {[...layout.keys]
+                    .sort((a, b) => a.row - b.row || a.col - b.col)
+                    .map((k) => {
+                      const a = m.keys[k.id];
+                      // The keys that start the mode name their own symbol: "1st ⏎", "2nd ·".
+                      const own = bullet(actionLabel(k.layers.base));
+                      const enter = k.id === m.enter.prefix ? `hold ${own} first` : k.id === m.enter.key ? `then ${own}` : '';
+                      return (
+                        <span key={k.id} className={`mode-key${enter ? ' enter' : ''}${a || enter ? '' : ' unused'}`}>
+                          <b>{a ? bullet(actionLabel(a)) : ''}</b>
+                          {a && <small>{shortName(a)}</small>}
+                          {m.whenModified?.[k.id] && (
+                            <small className="mode-enter">with modifier: {actionLabel(m.whenModified[k.id])}</small>
+                          )}
+                          {enter && <small className="mode-enter">{enter}</small>}
+                        </span>
+                      );
+                    })}
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
     </div>
   );
 }

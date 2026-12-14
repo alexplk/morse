@@ -41,6 +41,29 @@ function sequence(layout: LayoutConfig, rand: () => number): GestureEvent[] {
       events.push({ wait: true });
       continue;
     }
+    // Now and then, key a mode's way in (with nothing held, so it can start).
+    const modes = layout.modes ?? [];
+    if (r < 0.2 && modes.length && held.size === 0) {
+      const m = modes[Math.floor(rand() * modes.length)];
+      events.push({ key: m.enter.prefix, down: true });
+      if (m.enter.key) events.push({ key: m.enter.key, down: true }, { key: m.enter.key, down: false });
+      else
+        for (let n = 1 + Math.floor(rand() * 5); n > 0; n--) {
+          const k = layout.keys[Math.floor(rand() * layout.keys.length)].id;
+          if (k !== m.enter.prefix) events.push({ key: k, down: true }, { key: k, down: false });
+        }
+      events.push({ key: m.enter.prefix, down: false });
+      // Then maybe count presses on its modifier key: 0-7 taps, hold, a key, release.
+      const hold = Object.entries(m.keys).find(([, act]) => act.type === 'hold')?.[0];
+      if (hold && rand() < 0.6) {
+        for (let n = Math.floor(rand() * 8); n > 0; n--) events.push({ key: hold, down: true }, { key: hold, down: false });
+        const k = layout.keys[Math.floor(rand() * layout.keys.length)].id;
+        events.push({ key: hold, down: true });
+        if (k !== hold) events.push({ key: k, down: true }, { key: k, down: false });
+        events.push({ key: hold, down: false });
+      }
+      continue;
+    }
     // Mostly taps; sometimes leave a key down to roll or hold.
     const key = layout.keys[Math.floor(rand() * layout.keys.length)].id;
     if (held.has(key)) {
@@ -56,8 +79,16 @@ function sequence(layout: LayoutConfig, rand: () => number): GestureEvent[] {
   return events;
 }
 
+// Other control codes (arrows, modifier prefixes) as octal: a hex escape would run on into a following letter.
 const cString = (s: string) =>
-  '"' + s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n').replace(/\x08/g, '\\b') + '"';
+  '"' +
+  s
+    .replace(/\\/g, '\\\\')
+    .replace(/"/g, '\\"')
+    .replace(/\n/g, '\\n')
+    .replace(/\x08/g, '\\b')
+    .replace(/[\x00-\x1f]/g, (c) => '\\' + c.charCodeAt(0).toString(8).padStart(3, '0')) +
+  '"';
 
 describe.runIf(process.env.VECTORS_OUT)('C++ test vectors', () => {
   it('writes keyboard/tests/vectors.h', () => {
@@ -67,7 +98,7 @@ describe.runIf(process.env.VECTORS_OUT)('C++ test vectors', () => {
       const layout = BUILTIN_LAYOUTS.find((l) => l.id === id);
       expect(layout, id).toBeDefined();
       const index = new Map(layout!.keys.map((k, i) => [k.id, i]));
-      for (let n = 0; n < PER_LAYOUT; n++) {
+      for (let n = 0; n < PER_LAYOUT * (layout!.modes ? 3 : 1); n++) {
         const events = sequence(layout!, rng(seed++));
         let state = initialState();
         const outs: string[] = [];
