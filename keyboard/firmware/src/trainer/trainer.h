@@ -24,6 +24,7 @@ struct View {
   int8_t mode;        // index in the layout's modes, or -1
   uint8_t mods;       // kb::MOD_ bits held
   int8_t page;        // cheat sheet page, or -1 when closed
+  char notice[40];    // short message in place of the letter, or empty
 };
 
 class Trainer {
@@ -32,6 +33,8 @@ class Trainer {
   void reset();
   // After every interpreter step or timeout, with what it typed.
   void update(const kb::State &state, const kb::Output &out);
+  // Shows a short message until the next key, or until it is set to "".
+  void notice(const char *text);
   const View &view() const { return view_; }
 
  private:

@@ -339,7 +339,11 @@ void draw(const View &v, const kb::Layout &layout, uint16_t *frame) {
   if (v.page >= 0) return sheet((uint8_t)v.page, layout);
   const kb::Mode *mode = v.mode >= 0 ? &layout.modes[v.mode] : nullptr;
   typedText(v);
-  letterInProgress(v, mode);
+  if (v.notice[0]) {
+    text(v.notice, TEXT_X, 110, fminf(13, 13 * 232 / textWidth(v.notice, 13)), MODE);
+  } else {
+    letterInProgress(v, mode);
+  }
   pad(v, layout, mode);
 }
 

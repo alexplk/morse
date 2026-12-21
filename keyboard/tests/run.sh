@@ -18,3 +18,9 @@ c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover 
   "$here/trainer_test.cpp" "$src/trainer/trainer.cpp" "$src/trainer/draw.cpp" \
   "$src/engine/engine.cpp" "$src/layouts.cpp" -o "$out"
 "$out" "$@"
+
+# The config file and its disk.
+out="${TMPDIR:-/tmp}/keyboard-config-test"
+c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover -I "$src" \
+  "$here/config_test.cpp" "$src/config/config.cpp" "$src/disk/fat.cpp" -o "$out"
+"$out"

@@ -160,6 +160,12 @@ int main(int argc, char **argv) {
   c.arrows();
   c.key(2, true);
   c.shot("13-shift");
+  c.key(2, false);
+  c.tap("0");
+  c.t.notice("config line 112: too many entries");
+  c.shot("14-notice");
+  c.key(3, true);
+  check("a key clears the notice", c.t.view().notice, "");
 
   printf("trainer: %s\n", failed ? "FAILED" : "all passed");
   return failed ? 1 : 0;

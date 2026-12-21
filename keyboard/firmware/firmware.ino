@@ -4,7 +4,8 @@
 // from the web app), and whatever it types is sent to the computer as key
 // presses. The screen shows the keys, the letter being keyed and the text
 // (src/trainer), with or without a computer. USB serial prints each key event
-// and what it typed, for debugging.
+// and what it typed, for debugging. It is also a USB disk with config.md on it,
+// read again whenever it is saved (src/disk, src/config).
 //
 // Board: ProMicro nRF52840 (nice!nano clone). Built with the Adafruit nRF52
 // core for the nRF52840 DK (pca10056) variant, whose Arduino pin numbers are
@@ -15,6 +16,10 @@
 #include <Adafruit_TinyUSB.h>
 #include <SPI.h>
 
+#include "src/config/config.h"
+#include "src/config/default_config.h"
+#include "src/disk/disk.h"
+#include "src/disk/fat.h"
 #include "src/engine/engine.h"
 #include "src/layouts.h"
 #include "src/screen.h"
@@ -152,6 +157,53 @@ static void handle(const kb::Output &out) {
   }
 }
 
+// --- Config -------------------------------------------------------------------
+
+// Two, so a file with a mistake in it leaves the last good one in use.
+static config::Config configs[2];
+static uint8_t configInUse = 0;
+static uint32_t configHash = 0;
+static uint32_t noticeAt = 0;  // when a message went up, or 0
+static const uint32_t NOTICE_MS = 4000;
+
+// The config in use. Pointers into it are good until the next loadConfig().
+static const config::Config &currentConfig() { return configs[configInUse]; }
+
+static void notice(const char *text) {
+  Serial.println(text);
+  coach.notice(text);
+  screen::show(coach.view());
+  noticeAt = millis() | 1;
+}
+
+static void loadConfig() {
+  config::Config &next = configs[configInUse ^ 1];
+  const int32_t len = disk::readFile(config::FILE_NAME, next.text(), config::MAX_TEXT);
+  char message[40];
+  if (len < 0) {
+    configHash = 0;
+    return notice(len == fat::NOT_FOUND ? "config.md is missing" : len == fat::TOO_LONG ? "config.md is too long" : "can't read the disk");
+  }
+  // Computers also write to the disk without changing the file.
+  uint32_t hash = 2166136261u;
+  for (int32_t i = 0; i < len; i++) hash = (hash ^ (uint8_t)next.text()[i]) * 16777619u;
+  if (hash == configHash) return;
+  configHash = hash;
+  if (!next.parse((uint16_t)len)) {
+    snprintf(message, sizeof(message), "config line %u: %s", next.errorLine(), next.error());
+    return notice(message);
+  }
+  configInUse ^= 1;
+  for (uint8_t i = 0; i < next.count(); i++) {
+    const config::Entry &e = next.entry(i);
+    Serial.printf("config: %s = %s", e.key, e.command);
+    for (uint8_t k = 0; k < e.paramCount; k++) Serial.printf(", %s: %s", next.param(e, k).name, next.param(e, k).value);
+    Serial.println();
+  }
+  snprintf(message, sizeof(message), "config loaded: %u", next.count());
+  notice(message);
+}
+
 void setup() {
   pinMode(PIN_VCC_ON, OUTPUT);
   digitalWrite(PIN_VCC_ON, HIGH);
@@ -165,8 +217,9 @@ void setup() {
   usbKeyboard.setReportDescriptor(HID_REPORT, sizeof(HID_REPORT));
   usbKeyboard.setStringDescriptor("Morse keyboard");
   usbKeyboard.begin();
+  const bool haveDisk = disk::begin(config::FILE_NAME, config::DEFAULT_TEXT);
   // USB was already up for serial before setup(): reconnect so the computer
-  // sees the keyboard too.
+  // sees the keyboard and the disk too.
   if (TinyUSBDevice.mounted()) {
     TinyUSBDevice.detach();
     delay(10);
@@ -180,6 +233,8 @@ void setup() {
   vTaskPrioritySet(nullptr, TASK_PRIO_NORMAL);
   screen::begin(LAYOUT);
   screen::show(coach.view());
+  if (haveDisk) loadConfig();
+  else notice("no room for the disk");
 }
 
 void loop() {
@@ -206,6 +261,13 @@ void loop() {
     lastEventAt = now;
     Serial.printf("%8lu  timeout\n", (unsigned long)now);
     coach.update(state, out);
+    screen::show(coach.view());
+  }
+
+  if (disk::changed()) loadConfig();
+  if (noticeAt && now - noticeAt >= NOTICE_MS && (int32_t)(now - noticeAt) > 0) {
+    noticeAt = 0;
+    coach.notice("");
     screen::show(coach.view());
   }
 

@@ -172,6 +172,38 @@ waits for the screen. `src/trainer/sheet.h` is generated from the web app's
 analyzer: run `npm run sheet` in `rnd/layouts/web` after changing the layout or
 the scoring. `tests/run.sh <folder>` saves the frames as pictures.
 
+## Config disk
+
+Plugged into a computer, the keyboard is also a small disk called `MORSE` with
+`config.md` on it. Save the file and the firmware reads it again within a second
+or so of the computer writing it: the screen says `config loaded: 3`, or names
+the line with a mistake and keeps the last good config. USB serial prints what it
+read.
+
+```
+/t
+trainer
+param1: string value
+param2: 42
+
+/i
+keyboard
+layout: layout-1
+```
+
+`/key` starts an entry, the next line is its command, and `name: value` lines are
+its parameters: plain text to the end of the line, no quotes. Blank lines and
+anything before the first entry are ignored. Limits: 4 KB, 64 entries, 128
+parameters. Nothing uses the entries yet.
+
+- The disk is 128 KB of the chip's flash, at `0xCD000`, right below the core's own
+  storage. Firmware updates leave it alone; the firmware can grow to 668 KB before
+  it reaches it.
+- Eject it before unplugging, or macOS complains. Ejected, it stays away until the
+  board restarts or is plugged in again; the keyboard keeps working.
+- Code: `src/config` parses the file, `src/disk/fat.*` is the little of FAT12 that
+  is needed, `src/disk/disk.*` connects it to USB and the flash.
+
 ## Screen test
 
 `screentest/` shows red, green, blue and white full screen, then a test card:

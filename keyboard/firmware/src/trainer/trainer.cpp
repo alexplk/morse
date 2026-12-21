@@ -11,8 +11,14 @@ void Trainer::reset() {
   lastPage_ = 0;
 }
 
+void Trainer::notice(const char *text) {
+  strncpy(view_.notice, text, sizeof(view_.notice) - 1);
+  view_.notice[sizeof(view_.notice) - 1] = 0;
+}
+
 void Trainer::update(const kb::State &state, const kb::Output &out) {
   View &v = view_;
+  if ((uint8_t)state.held != v.held) v.notice[0] = 0;
   v.held = (uint8_t)state.held;
   v.mode = state.mode;
   v.mods = kb::modifiers(layout_, state);
