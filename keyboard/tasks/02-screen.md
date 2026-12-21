@@ -32,8 +32,15 @@ as the 0.96" ST7735 module the README planned for. It reuses those pins:
   in a different order than the 0.96" ones.
 - Power it from 3.3 V (`VCC`), not `RAW`.
 
+## Steps
+
+1. Wire it (you), checking the module's pin labels against the table.
+2. Flash `keyboard/screentest` (README, Screen test): colours, orientation,
+   rounded corners, speed.
+3. Trainer app layout, then the app.
+
 ## Open
 
-- Confirm the controller (ST7789V2?) and pin order from the listing or the board.
-- Wire it, then a test sketch: colours, orientation, the rounded-corner safe area.
+- Confirm the controller is an ST7789 (the test shows it).
+- Corner radius of the glass: the test card starts at 40 px.
 - Layout of the trainer screen.

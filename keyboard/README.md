@@ -66,7 +66,7 @@ Laid out for hand soldering: each part goes to one run of neighbouring pins.
 
 | Part | Signal | Board pin | nRF52840 pin |
 |---|---|---|---|
-| Screen: 0.96" IPS ST7735, 160 × 80 (as on the Genesis Mini) | GND | GND | – |
+| Screen: 1.69" TFT, 240 × 280, rounded corners (ST7789) | GND | GND | – |
 | | VCC | VCC | – |
 | | SCL (SPI clock) | 031 | P0.31 |
 | | SDA (SPI data) | 029 | P0.29 |
@@ -78,9 +78,10 @@ Laid out for hand soldering: each part goes to one run of neighbouring pins.
 | | − | GND | – |
 | Extra button | one side (other side to the buttons' GND) | 104 | P1.04 |
 
-- The screen's 8 pins come in the order GND, VCC, SCL, SDA, RES, DC, CS, BLK
-  on the common 0.96" modules, which is the order of the right edge from GND
-  down (skipping RST), so its wires run straight across.
+- The screen's 8 pins usually come in the order GND, VCC, SCL, SDA, RES, DC,
+  CS, BLK, which is the order of the right edge from GND down (skipping RST),
+  so its wires run straight across. Check the labels on your module: some
+  1.69" boards order them differently.
 - BLK on a pin lets the firmware dim the backlight or turn it off before
   sleeping. If the backlight is too dim driven from the pin, tie BLK to VCC.
 - `VCC` on these boards is usually switched by P0.13: the firmware sets P0.13
@@ -141,9 +142,31 @@ arduino-cli compile -b adafruit:nrf52:pca10056 --output-dir build/firmware keybo
 arduino-cli upload -p /dev/cu.usbmodem* -b adafruit:nrf52:pca10056 --input-dir build/firmware keyboard/firmware
 ```
 
-The upload resets the board into its bootloader by itself. A computer
+The upload resets the board into its bootloader by itself. On a Mac, set
+System Settings → Privacy & Security → "Allow accessories to connect" to
+Always while flashing: the bootloader is a different USB device from the
+firmware, and if macOS holds it back for approval it gives up after about 3
+seconds and restarts the firmware, so the upload fails with "Target is not in
+DFU mode". A computer
 keyboard layout other than US types some symbols wrong (the board sends US key
 positions).
+
+## Screen test
+
+`screentest/` shows red, green, blue and white full screen, then a test card:
+a red square outline at the very edge (its corners are hidden by the rounded
+glass), a green outline with rounded corners, a label in each corner, and
+`240x280` in the middle. Over USB serial it prints each step and how many
+full-screen fills per second the SPI link manages.
+
+```sh
+arduino-cli compile -b adafruit:nrf52:pca10056 --output-dir build/screentest keyboard/screentest
+arduino-cli upload -p /dev/cu.usbmodem* -b adafruit:nrf52:pca10056 --input-dir build/screentest keyboard/screentest
+```
+
+What to look for: the colours in the right order (red, green, blue; if red and
+blue swap, the colour order is BGR), the labels the right way up, and whether
+the green outline's corners are fully visible.
 
 ## Hardware test
 
