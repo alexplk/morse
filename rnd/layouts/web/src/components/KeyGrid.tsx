@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import type { State } from '../engine/interpreter';
 import type { LayoutConfig } from '../engine/types';
+import { Glyphs } from './Glyphs';
 import { actionName, bindLabel, keyFace, keyName } from './labels';
 
 interface Props {
@@ -71,9 +72,9 @@ export function KeyGrid({ layout, pressed, state, heat, onDown, onUp, size = 'no
           >
             <span className="key-id">{keyName(key)}</span>
             {key.bind && <span className="key-bind">{bindLabel(key.bind)}</span>}
-            <span className={`key-main${morseClass(face.main)}`}>{bold(face.main)}</span>
+            <span className={`key-main${morseClass(face.main)}`}><Glyphs text={bold(face.main)} /></span>
             <span className={`key-sub${heat ? '' : morseClass(face.sub)}`}>
-              {heat ? `${h} · ${totalHeat ? Math.round((100 * h) / totalHeat) : 0}%` : bold(face.sub)}
+              {heat ? `${h} · ${totalHeat ? Math.round((100 * h) / totalHeat) : 0}%` : <Glyphs text={bold(face.sub)} />}
             </span>
           </button>
         );

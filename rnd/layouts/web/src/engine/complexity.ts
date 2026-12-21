@@ -53,8 +53,8 @@ export const RULES: Rules = {
   rollSameRow: false,
   /**
    * A commit key that ends the gesture rolls into the last stroke (it can go
-   * before or after the symbol, as long as it's one motion): R1C3 R2C1 ⏎⏎ is
-   * rolled C3 → ⏎⏎ → C1.
+   * before or after the symbol, as long as it's one motion): R1C3 R2C1 ︽ is
+   * rolled C3 → ︽ → C1.
    */
   rolledCommit: true,
 };

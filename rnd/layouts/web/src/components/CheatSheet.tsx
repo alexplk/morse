@@ -5,7 +5,8 @@ import type { EffortModel } from '../engine/effort';
 import { actionFor, activeLayer, commitBranch, feed, initialState, isWait, keyById } from '../engine/interpreter';
 import { encode, MORSE, pretty } from '../engine/morse';
 import type { GestureEvent, LayoutConfig } from '../engine/types';
-import { actionLabel, shortName } from './labels';
+import { Glyphs } from './Glyphs';
+import { actionLabel, modeKeyLabel, shortName } from './labels';
 
 const LETTERS = MORSE.map(([, c]) => c).filter((c) => /[A-Z]/.test(c));
 const DIGITS = MORSE.map(([, c]) => c).filter((c) => /[0-9]/.test(c));
@@ -63,10 +64,14 @@ function row(layout: LayoutConfig, events: GestureEvent[]): Row {
         score: perPress[presses],
         rolled: rolled[presses++],
         pos: { row: key.row, col: key.col, commit: key.layers.base.type === 'commit' },
-        corner: {
-          v: key.row === layout.rows && layout.rows > 1 ? 'bottom' : 'top',
-          h: key.col === 1 ? 'left' : key.col === layout.cols ? 'right' : 'mid',
-        },
+        // The commit chevrons name their own key, and a marker would run into them.
+        corner:
+          did.type === 'commit'
+            ? undefined
+            : {
+                v: key.row === layout.rows && layout.rows > 1 ? 'bottom' : 'top',
+                h: key.col === 1 ? 'left' : key.col === layout.cols ? 'right' : 'mid',
+              },
       });
     }
     state = feed(layout, state, ev, false).state;
@@ -101,7 +106,7 @@ const savedRollView = (): RollView => (localStorage.getItem(ROLL_VIEW_KEY) === '
 /**
  * The keys of a roll in the order the hand moves. A commit rolled in can go before or
  * after the last symbol, so with two symbols the path sweeps across the columns
- * from the first to the second (–· · ⏎⏎ is drawn C3 → ⏎⏎ → C1).
+ * from the first to the second (–· · ︽ is drawn C3 → ︽ → C1).
  */
 function rollPath(group: Token[]): { row: number; col: number }[] {
   const keys = group.flatMap((t) => (t.pos ? [t.pos] : []));
@@ -169,7 +174,7 @@ function Square({ k }: { k: Token }) {
       className={`ks${k.joined ? ' joined' : ''}${k.wait ? ' wait' : ''}${k.corner ? ` at-${k.corner.v} at-${k.corner.h}` : ''}`}
       style={{ color: scoreColor(k.score), borderColor: scoreColor(k.score) }}
     >
-      {bullet(k.label)}
+      <Glyphs text={bullet(k.label)} />
     </span>
   );
 }
@@ -267,23 +272,31 @@ export function CheatSheet({ layout, effort }: { layout: LayoutConfig; effort: E
                 <div className="mode-name">
                   {m.name} <span className="muted">· {m.until === 'release' ? 'while held' : 'until exit'}</span>
                 </div>
-                {m.description && <p className="muted small">{m.description}</p>}
+                {m.description && (
+                  <p className="muted small">
+                    <Glyphs text={m.description} />
+                  </p>
+                )}
                 <div className="mode-grid" style={{ gridTemplateColumns: `repeat(${layout.cols}, 1fr)` }}>
                   {[...layout.keys]
                     .sort((a, b) => a.row - b.row || a.col - b.col)
                     .map((k) => {
                       const a = m.keys[k.id];
-                      // The keys that start the mode name their own symbol: "1st ⏎", "2nd ·".
+                      // The keys that start the mode name their own symbol: "1st ⌄", "2nd ·".
                       const own = bullet(actionLabel(k.layers.base));
                       const enter = k.id === m.enter.prefix ? `hold ${own} first` : k.id === m.enter.key ? `then ${own}` : '';
                       return (
                         <span key={k.id} className={`mode-key${enter ? ' enter' : ''}${a || enter ? '' : ' unused'}`}>
-                          <b>{a ? bullet(actionLabel(a)) : ''}</b>
+                          <b>{a && <Glyphs text={bullet(modeKeyLabel(k, a))} />}</b>
                           {a && <small>{shortName(a)}</small>}
                           {m.whenModified?.[k.id] && (
                             <small className="mode-enter">with modifier: {actionLabel(m.whenModified[k.id])}</small>
                           )}
-                          {enter && <small className="mode-enter">{enter}</small>}
+                          {enter && (
+                            <small className="mode-enter">
+                              <Glyphs text={enter} />
+                            </small>
+                          )}
                         </span>
                       );
                     })}

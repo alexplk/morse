@@ -176,7 +176,7 @@ describe('analyzer', () => {
   it('lists tap-only alternatives, shortest first, without padded loops', () => {
     const keys = (ch: string) => tapGestures(dotDashShift1, DEFAULT_EFFORT, ch).map((p) => p.events.filter((e) => 'key' in e && e.down).map((e) => 'key' in e && e.key).join(' '));
     expect(keys('R')).toEqual([`${DOT} ${DASHDOT}`, `${DOTDASH} ${DOT}`]);
-    expect(keys('E')).toEqual([`${DOT} ${COMMIT}`]); // no "· pause · ⏎"
+    expect(keys('E')).toEqual([`${DOT} ${COMMIT}`]); // no "· pause · ⌄"
     expect(tapGestures(dotDashShift1, DEFAULT_EFFORT, 'H').every((p) => p.presses === 4)).toBe(true);
   });
 
@@ -219,11 +219,11 @@ describe('complexity', () => {
   });
 
   it('easy rolls cost nothing', () => {
-    // The default rules, on dot-dash-double-last-1's keys: ·– ⏎⏎ –· on top, · ⏎ – below
+    // The default rules, on dot-dash-double-last-1's keys: ·– ︽ –· on top, · ⌄ – below
     const d = (events: GestureEvent[]) => Math.round(complexity(dotDashDoubleLast1, events, RULES).score * 100);
     const PAIR = 'r1c1', DBL = 'r1c2', RPAIR = 'r1c3', D = 'r2c1', C = 'r2c2', H = 'r2c3';
-    expect(d(tap(RPAIR, D, DBL))).toBe(100); // C3 → ⏎⏎ → C1, one motion
-    expect(d(tap(H, PAIR, C))).toBe(100); // – ·– ⏎ = K
+    expect(d(tap(RPAIR, D, DBL))).toBe(100); // C3 → ︽ → C1, one motion
+    expect(d(tap(H, PAIR, C))).toBe(100); // – ·– ⌄ = K
     expect(d(tap(D, RPAIR, D, C))).toBe(90); // roll, then a third stroke
     expect(d(tap(D, D, DBL))).toBe(90); // same key; the rolled commit is free
     expect(d(tap(D, H, D, C))).toBe(90); // only two symbol keys per roll
@@ -233,10 +233,10 @@ describe('complexity', () => {
     const d = (events: GestureEvent[]) => Math.round(complexity(dotDashDoubleLast1, events).score * 100);
     const PAIR = 'r1c1', DBL = 'r1c2', RPAIR = 'r1c3', D = 'r2c1', C = 'r2c2', H = 'r2c3';
     expect(d(tap(D, C))).toBe(100); // E: one stroke, commit rolled in
-    expect(d(tap(H, D, DBL))).toBe(100); // D: – ⏎⏎ · rolled along the row
+    expect(d(tap(H, D, DBL))).toBe(100); // D: – ︽ · rolled along the row
     expect(d(tap(D, D, DBL))).toBe(90); // S: an extra stroke, same key
     expect(d(tap(PAIR, D, DBL))).toBe(80); // L: an extra stroke, same column
-    expect(d(tap(RPAIR, D, DBL))).toBe(100); // C3 → ⏎⏎ → C1 across rows
+    expect(d(tap(RPAIR, D, DBL))).toBe(100); // C3 → ︽ → C1 across rows
     expect(d(tap(D, H, D, C))).toBe(90); // roll, then an extra stroke
     expect(complexity(dotDashDoubleLast1, tap(H, D, DBL)).rolled).toEqual([false, true, true]);
   });
@@ -253,8 +253,8 @@ describe('dot-dash-commit-1', () => {
   });
 
   it('commit rolls with the last symbol, before or after', () => {
-    expect(type([...tap(DOT), down(COMMIT), down(DOT), up(DOT), up(COMMIT)])).toBe('I'); // ⏎ first
-    expect(type([...tap(DOT), down(DOT), down(COMMIT), up(DOT), up(COMMIT)])).toBe('I'); // ⏎ after
+    expect(type([...tap(DOT), down(COMMIT), down(DOT), up(DOT), up(COMMIT)])).toBe('I'); // ⌄ first
+    expect(type([...tap(DOT), down(DOT), down(COMMIT), up(DOT), up(COMMIT)])).toBe('I'); // ⌄ after
     expect(type([down(COMMIT), ...tap(DOT, DASH), up(COMMIT)])).toBe('A'); // held over the letter
   });
 
@@ -276,7 +276,7 @@ describe('dot-dash-commit-1', () => {
 });
 
 describe('dot-dash-double-last-1', () => {
-  // Rows swapped: ·– spare→⏎⏎ –· on top, · ⏎ – below.
+  // Rows swapped: ·– spare→︽ –· on top, · ⌄ – below.
   const PAIR = 'r1c1', DBL = 'r1c2', RPAIR = 'r1c3', D = 'r2c1', C = 'r2c2', H = 'r2c3';
   const type = (events: GestureEvent[]) => run(dotDashDoubleLast1, events).text;
 
@@ -292,10 +292,10 @@ describe('dot-dash-double-last-1', () => {
   it('double commit rolls like commit after the first symbol', () => {
     expect(type([...tap(H), down(H), down(DBL), up(H), up(DBL)])).toBe('O'); // –– + –
     expect(type([...tap(D), down(D), down(DBL), up(D), up(DBL)])).toBe('S');
-    expect(type([...tap(D), down(DBL), ...tap(H), up(DBL)])).toBe('W'); // ⏎⏎ rolled before the last symbol: ·– + –
+    expect(type([...tap(D), down(DBL), ...tap(H), up(DBL)])).toBe('W'); // ︽ rolled before the last symbol: ·– + –
   });
 
-  it('numbers: hold ⏎⏎ and tap · or –, filled up to 5 with the opposite', () => {
+  it('numbers: hold ︽ and tap · or –, filled up to 5 with the opposite', () => {
     const num = (k: string, n: number) => type([down(DBL), ...tap(...Array(n).fill(k)), up(DBL)]);
     expect([1, 2, 3, 4, 5].map((n) => num(D, n)).join('')).toBe('12345');
     expect([1, 2, 3, 4, 5].map((n) => num(H, n)).join('')).toBe('67890');
@@ -303,11 +303,11 @@ describe('dot-dash-double-last-1', () => {
     expect(type([down(DBL), ...tap(D, D, D, D, D, D), up(DBL)])).toBe('#'); // 6 elements: not a number
     expect(type([down(DBL), up(DBL)])).toBe(''); // alone: still a backspace
     expect(type([...tap(D, C), down(DBL), up(DBL)])).toBe('');
-    expect(type([...tap(D, C), down(DBL), down(C), up(C), up(DBL)])).toBe('E\n'); // still a return with ⏎
+    expect(type([...tap(D, C), down(DBL), down(C), up(C), up(DBL)])).toBe('E\n'); // still a return with ⌄
     expect(type([down(DBL), ...tap(D, D), up(DBL), ...tap(H, C)])).toBe('2T');
   });
 
-  it('arrows: ⏎ then · until ·–', () => {
+  it('arrows: ⌄ then · until ·–', () => {
     const [L, R, U, Dn] = [NAV_CODES.left, NAV_CODES.right, NAV_CODES.up, NAV_CODES.down];
     const arrows = [down(C), ...tap(D), up(C)];
     expect(type([...arrows, ...tap(D, C, H, DBL)])).toBe(L + Dn + R + U);
@@ -320,8 +320,8 @@ describe('dot-dash-double-last-1', () => {
     expect(type([...arrows, ...tap(RPAIR), { wait: true }, down(RPAIR), ...tap(H), up(RPAIR)])).toBe('\x11' + R); // too slow: starts over
     expect(type([...arrows, ...tap(RPAIR), ...tap(H), down(RPAIR), ...tap(H), up(RPAIR)])).toBe(R + '\x11' + R); // another key: starts over
     expect(type([...arrows, down(RPAIR), ...tap(H, H), up(RPAIR)])).toBe('\x11' + R + '\x11' + R); // held over several keys
-    expect(type([...tap(D), down(C), down(D), up(D), up(C)])).toBe('I'); // ⏎ after a symbol still rolls
-    expect(type([down(C), ...tap(H), up(C)])).toBe('T'); // ⏎ then – (no mode on –)
+    expect(type([...tap(D), down(C), down(D), up(D), up(C)])).toBe('I'); // ⌄ after a symbol still rolls
+    expect(type([down(C), ...tap(H), up(C)])).toBe('T'); // ⌄ then – (no mode on –)
     expect(type([down(C), up(C)])).toBe(' ');
   });
 
@@ -337,7 +337,7 @@ describe('dot-dash-double-last-1', () => {
       }
       return out;
     };
-    // ⏎ + ·, then –· –· –· –·+·–: command backspace (delete to the start of the line)
+    // ⌄ + ·, then –· –· –· –·+·–: command backspace (delete to the start of the line)
     expect(raw([...arrows, ...tap(RPAIR, RPAIR, RPAIR), down(RPAIR), ...tap(PAIR), up(RPAIR)])).toBe('\x12\b');
     expect(raw([...arrows, down(RPAIR), ...tap(PAIR), up(RPAIR), ...tap(D)])).toBe('\x11\b' + NAV_CODES.left); // still in arrows
     // In the text: command deletes the line, option a word.

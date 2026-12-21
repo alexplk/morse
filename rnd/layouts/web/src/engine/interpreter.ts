@@ -450,7 +450,7 @@ const startsPrefix = (layout: LayoutConfig, s: State, key: KeyDef) =>
 /** A key went down while a mode is on. */
 function modeDown(ctx: Ctx, mode: ModeDef, key: KeyDef) {
   const { s, layout } = ctx;
-  // In a held mode the other commit key still pairs with the prefix (⏎ and ⏎⏎ together).
+  // In a held mode the other commit key still pairs with the prefix (⌄ and ︽ together).
   const commitKey = releaseCommit(key);
   if (mode.until === 'release' && commitKey && s.prefix && key.id !== s.prefix) {
     const prefix = releaseCommit(keyById(layout, s.prefix)!);

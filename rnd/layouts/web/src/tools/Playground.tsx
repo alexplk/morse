@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import morseTree from '../assets/morse-tree.png';
 import { CheatSheet } from '../components/CheatSheet';
 import { KeyGrid } from '../components/KeyGrid';
+import { Glyphs } from '../components/Glyphs';
 import { bindLabel, keyLabelById, MOD_SYMBOLS, NAV_ARROWS } from '../components/labels';
 import { DEFAULT_EFFORT, type EffortModel } from '../engine/effort';
 import {
@@ -167,7 +168,7 @@ export function Playground({ layout, effort = DEFAULT_EFFORT }: { layout: Layout
   return (
     <div className="playground">
       <section className="pg-left">
-        <p className="description">{layout.description}</p>
+        <p className="description"><Glyphs text={layout.description} /></p>
 
         <div className="card tree-card">
           <div className="card-head">
@@ -280,7 +281,7 @@ export function Playground({ layout, effort = DEFAULT_EFFORT }: { layout: Layout
               {layout.strokesPerLetter > 0 && ` / ${layout.strokesPerLetter}`}
             </span>
             <span>
-              held <b>{sim.state.held.map((id) => keyLabelById(layout, id)).join(' ') || '–'}</b>
+              held <b><Glyphs text={sim.state.held.map((id) => keyLabelById(layout, id)).join(' ') || '–'} /></b>
             </span>
             <span>
               timeout <b>{timeoutMs > 0 ? `${timeoutMs} ms → ${layout.timeoutAction ?? 'commit'}` : 'off'}</b>
@@ -339,7 +340,7 @@ export function Playground({ layout, effort = DEFAULT_EFFORT }: { layout: Layout
                       <td className="num">{e.dt.toFixed(0)}</td>
                       <td className="arrow">{ev.down ? '↓' : '↑'}</td>
                       <td>
-                        <b>{key ? keyLabelById(layout, key.id) : ev.key}</b>{' '}
+                        <b><Glyphs text={key ? keyLabelById(layout, key.id) : ev.key} /></b>{' '}
                         <span className="muted">
                           {key ? `R${key.row}C${key.col}` : ''} {e.source === 'mouse' ? '🖱' : ''}
                         </span>

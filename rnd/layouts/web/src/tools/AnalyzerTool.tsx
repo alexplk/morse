@@ -1,5 +1,6 @@
 import { useDeferredValue, useMemo, useState } from 'react';
 import { KeyGrid } from '../components/KeyGrid';
+import { Glyphs } from '../components/Glyphs';
 import { keyLabelById } from '../components/labels';
 import { analyzeText, formatGesture, type Analysis, type Optimize } from '../engine/analyze';
 import { DEFAULT_EFFORT, type EffortModel } from '../engine/effort';
@@ -231,7 +232,7 @@ export function AnalyzerTool({ store }: { store: ReturnType<typeof useLayouts> }
                     <tr key={c.ch}>
                       <td className="sheet-ch">{c.ch === ' ' ? '␣' : c.ch}</td>
                       <td className="num">{c.count}</td>
-                      <td className="mono">{formatGesture(c.gesture, (id) => keyLabelById(focusLayout, id))}</td>
+                      <td className="mono"><Glyphs text={formatGesture(c.gesture, (id) => keyLabelById(focusLayout, id))} /></td>
                       <td className="num">{(c.presses / c.count).toFixed(1)}</td>
                       <td className="num">{(c.waits / c.count).toFixed(1)}</td>
                       <td className="num">{(c.effort / c.count).toFixed(2)}</td>

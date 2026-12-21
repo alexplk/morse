@@ -5,9 +5,9 @@ import type { Action, KeyDef, LayoutConfig } from '../engine/types';
 export function actionLabel(a: Action): string {
   switch (a.type) {
     case 'elements':
-      return pretty(a.value) + (a.commit ? '⏎' : '');
+      return pretty(a.value) + (a.commit ? '⌄' : '');
     case 'commit':
-      return a.repeat ? '⏎⏎' : '⏎';
+      return a.repeat ? '︽' : '⌄';
     case 'layer':
       return a.layer === 'shift' ? '⇧' : a.layer;
     case 'modifier':
@@ -30,6 +30,16 @@ export function actionLabel(a: Action): string {
 }
 
 export const NAV_ARROWS = { left: '←', right: '→', up: '↑', down: '↓', backspace: '⌫' } as const;
+/**
+ * A key's label in a mode. Commit and double commit keep their own chevrons when they
+ * are the down and up keys, and left and right are chevrons to match.
+ */
+export function modeKeyLabel(key: KeyDef, a: Action): string {
+  if (a.type !== 'key') return actionLabel(a);
+  const base = key.layers.base;
+  if (base.type === 'commit' && a.key === (base.repeat ? 'up' : 'down')) return actionLabel(base);
+  return a.key === 'left' ? '‹' : a.key === 'right' ? '›' : actionLabel(a);
+}
 export const MOD_SYMBOLS = { shift: '⇧', cmd: '⌘', alt: '⌥', ctrl: '⌃' } as const;
 
 export function actionName(a: Action): string {
@@ -128,7 +138,7 @@ export function keyFace(layout: LayoutConfig, key: KeyDef, state?: State): KeyFa
   if (mode) {
     const a = modeAction(mode, key.id, heldMods(layout, state));
     const prefix = state.prefix === key.id;
-    return { main: prefix ? '' : actionLabel(a), sub: prefix ? mode.name : shortName(a), mode: true, latched: prefix };
+    return { main: prefix ? '' : modeKeyLabel(key, a), sub: prefix ? mode.name : shortName(a), mode: true, latched: prefix };
   }
 
   const layer = activeLayer(layout, state);
