@@ -31,16 +31,16 @@ Each key has its own pin; the other side of every key goes to GND. The pins use
 the chip's internal pull-ups, so a key reads LOW when pressed. That's 7 wires,
 no diodes and no resistors. The six key pins sit next to each other on the
 left edge, right below the two GND pins, so one strip of 7 pins carries the
-whole keyboard.
+whole keyboard. Down the strip the keys go clockwise from the top left.
 
 | Key  | Function (dot-dash-double-last 1) | Board pin | nRF52840 pin |
 |------|-----------------------------------|-----------|--------------|
 | R1C1 | `·–`                              | 017       | P0.17        |
 | R1C2 | `⏎⏎` double commit                | 020       | P0.20        |
 | R1C3 | `–·`                              | 022       | P0.22        |
-| R2C1 | `·`                               | 024       | P0.24        |
+| R2C1 | `·`                               | 011       | P0.11        |
 | R2C2 | `⏎` commit                        | 100       | P1.00        |
-| R2C3 | `–`                               | 011       | P0.11        |
+| R2C3 | `–`                               | 024       | P0.24        |
 | all  | other side of each key            | GND       | –            |
 
 ### Screen, buzzer and an extra button
@@ -57,9 +57,9 @@ Laid out for hand soldering: each part goes to one run of neighbouring pins.
  017  R1C1  ·–                     031  screen SCL
  020  R1C2  ⏎⏎                     029  screen SDA
  022  R1C3  –·                     002  screen RES
- 024  R2C1  ·                      115  screen DC
+ 024  R2C3  –                      115  screen DC
  100  R2C2  ⏎                      113  screen CS
- 011  R2C3  –                      111  screen BLK
+ 011  R2C1  ·                      111  screen BLK
  104  extra button                 010  (NFC, leave)
  106  (free)                       009  (NFC, leave)
 ```
@@ -92,6 +92,9 @@ Laid out for hand soldering: each part goes to one run of neighbouring pins.
   transistor. P0.08 is also the board's serial RX, which isn't needed: the
   board prints over USB.
 - Still free: `006` and `106`.
+- Clean the board with isopropyl alcohol after soldering. Residue around `100`
+  once leaked a fast signal onto it, and the commit key pressed itself
+  thousands of times a second until the board was cleaned.
 
 Why not fewer wires:
 
@@ -150,6 +153,24 @@ seconds and restarts the firmware, so the upload fails with "Target is not in
 DFU mode". A computer
 keyboard layout other than US types some symbols wrong (the board sends US key
 positions).
+
+## Trainer screen
+
+The firmware is the keyboard and the trainer at once: everything typed goes to
+the computer over USB and shows on the screen. Without a computer the trainer
+works alone.
+
+- **Typing:** the last two lines of text, the dots and dashes so far, the letter
+  they make, and the six keys (green while pressed).
+- **Modes:** the keys show what they do in the mode, with the modifiers held.
+- **Cheat sheet:** up or down in arrows mode opens it and turns its three pages;
+  leaving the mode closes it. The arrows still go to the computer too.
+
+Code: `src/trainer/trainer.*` keeps what to show, `src/trainer/draw.*` draws it,
+and `src/screen.*` sends it to the panel from its own task, so reading keys never
+waits for the screen. `src/trainer/sheet.h` is generated from the web app's
+analyzer: run `npm run sheet` in `rnd/layouts/web` after changing the layout or
+the scoring. `tests/run.sh <folder>` saves the frames as pictures.
 
 ## Screen test
 

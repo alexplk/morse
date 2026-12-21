@@ -9,3 +9,12 @@ out="${TMPDIR:-/tmp}/keyboard-engine-test"
 c++ -std=c++17 -Wall -Wextra -Werror -I "$src" -I "$here" \
   "$here/engine_test.cpp" "$src/engine/engine.cpp" "$src/layouts.cpp" -o "$out"
 "$out"
+
+# The trainer. Its font comes from the Adafruit GFX library.
+# Pass a folder to save the frames it draws: keyboard/tests/run.sh /tmp/frames
+gfx="${GFX_LIBRARY:-$HOME/Documents/Arduino/libraries/Adafruit_GFX_Library}"
+out="${TMPDIR:-/tmp}/keyboard-trainer-test"
+c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover -I "$src" -isystem "$gfx" \
+  "$here/trainer_test.cpp" "$src/trainer/trainer.cpp" "$src/trainer/draw.cpp" \
+  "$src/engine/engine.cpp" "$src/layouts.cpp" -o "$out"
+"$out" "$@"

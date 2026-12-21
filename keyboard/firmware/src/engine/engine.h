@@ -149,5 +149,9 @@ void expire(const Layout &layout, State &s, Output &out);
 bool canExpire(const Layout &layout, const State &s);
 // Character for a Morse pattern like ".-", or 0.
 char decode(const char *pattern);
+// Morse pattern for a character (capitals), or nullptr.
+const char *encode(char ch);
+// Keyboard modifiers (MOD_ bits) held now by a mode's Hold key.
+uint8_t modifiers(const Layout &layout, const State &s);
 
 }  // namespace kb

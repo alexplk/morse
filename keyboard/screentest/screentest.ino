@@ -74,9 +74,12 @@ void setup() {
   Serial.begin(115200);
   delay(50);  // let VCC settle
 
+  // The library only starts the board's own SPI ports, not a custom one. Without
+  // this nothing reaches the pins and the screen stays black.
+  screenSpi.begin();
   tft.init(WIDTH, HEIGHT);
   tft.setSPISpeed(32000000);
-  tft.setRotation(0);
+  tft.setRotation(2);  // upright on this module
 }
 
 void loop() {
@@ -95,4 +98,19 @@ void loop() {
   testCard();
   digitalWrite(PIN_LED, LOW);
   delay(5000);
+
+  // The trainer's direction: landscape, turned 90 degrees counter-clockwise.
+  Serial.println("landscape card");
+  tft.setRotation(1);
+  tft.fillScreen(ST77XX_BLACK);
+  tft.drawRoundRect(0, 0, HEIGHT, WIDTH, CORNER, ST77XX_GREEN);
+  tft.setTextColor(ST77XX_WHITE);
+  tft.setTextSize(3);
+  tft.setCursor(59, 90);
+  tft.print("LANDSCAPE");
+  tft.setTextSize(2);
+  tft.setCursor(80, 130);
+  tft.print("this way up");
+  delay(5000);
+  tft.setRotation(2);
 }

@@ -22,7 +22,7 @@ struct Button {
 
 static Button buttons[] = {
   {"R1C1", P0(17), false}, {"R1C2", P0(20), false}, {"R1C3", P0(22), false},
-  {"R2C1", P0(24), false}, {"R2C2", P1(0), false},  {"R2C3", P0(11), false},
+  {"R2C1", P0(11), false}, {"R2C2", P1(0), false},  {"R2C3", P0(24), false},
   {"EXTRA", P1(4), false},
 };
 

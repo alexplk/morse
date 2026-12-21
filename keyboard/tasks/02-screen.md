@@ -39,8 +39,18 @@ as the 0.96" ST7735 module the README planned for. It reuses those pins:
    rounded corners, speed.
 3. Trainer app layout, then the app.
 
+## Settled
+
+- The trainer is also the USB keyboard. Up and down in arrows mode go to the
+  computer and turn the cheat sheet's pages; with a modifier held they only go
+  to the computer.
+- Works with the wiring above: ST7789, 32 MHz SPI, colours right, inverted (IPS).
+- Upright by the labels on the module's board is `setRotation(2)`. The trainer
+  runs landscape, turned 90° counter-clockwise from that: `setRotation(1)`, 280 × 240.
+- Glass corners: about 40 px radius; keep content inside it.
+- Call `begin()` on the custom `SPIClass` before `tft.init()`: the library only
+  starts the board's own SPI ports, and without it the screen stays black.
+
 ## Open
 
-- Confirm the controller is an ST7789 (the test shows it).
-- Corner radius of the glass: the test card starts at 40 px.
-- Layout of the trainer screen.
+- Try the trainer on the device: text size, speed (about 60 ms from key to screen).

@@ -360,6 +360,14 @@ char decode(const char *pattern) {
   return 0;
 }
 
+const char *encode(char ch) {
+  for (const Code &c : MORSE)
+    if (c.ch == ch) return c.pattern;
+  return nullptr;
+}
+
+uint8_t modifiers(const Layout &layout, const State &s) { return heldMods(layout, s); }
+
 void reset(State &s) {
   memset(&s, 0, sizeof(s));
   s.oneShot = NO_LAYER;

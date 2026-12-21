@@ -9,7 +9,8 @@
     "build:pages": "tsc --noEmit && vite build --base=/morse/",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "vectors": "VECTORS_OUT=../../../keyboard/tests/vectors.h vitest run vectors"
+    "vectors": "VECTORS_OUT=../../../keyboard/tests/vectors.h vitest run vectors",
+    "sheet": "SHEET_OUT=../../../keyboard/firmware/src/trainer/sheet.h vitest run sheet"
   },
   "dependencies": {
     "react": "^19.3.1",

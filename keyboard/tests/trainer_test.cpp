@@ -1,0 +1,166 @@
+// Checks the trainer's text and cheat sheet by keying the C++ engine, and draws
+// frames. With a folder as argument it saves them there as pictures (PPM).
+#include <stdio.h>
+#include <string.h>
+
+#include <string>
+
+#include "layouts.h"
+#include "trainer/draw.h"
+#include "trainer/sheet.h"
+
+static int failed = 0;
+static const char *dir = nullptr;
+
+static void check(const std::string &what, const std::string &got, const std::string &want) {
+  if (got == want) return;
+  failed++;
+  printf("FAIL %s: got \"%s\", want \"%s\"\n", what.c_str(), got.c_str(), want.c_str());
+}
+
+struct Rig {
+  const kb::Layout &layout = kb::dotDashDoubleLast1;
+  kb::State state;
+  trainer::Trainer t{layout};
+  Rig() { kb::reset(state); }
+  void key(int k, bool down) {
+    kb::Output out;
+    kb::step(layout, state, k, down, out);
+    t.update(state, out);
+  }
+  void wait() {
+    if (!kb::canExpire(layout, state)) return;
+    kb::Output out;
+    kb::expire(layout, state, out);
+    t.update(state, out);
+  }
+  void tap(const char *keys) {
+    for (; *keys; keys++) { key(*keys - '0', true); key(*keys - '0', false); }
+  }
+  void type(const char *s) {
+    for (; *s; s++) {
+      if (*s == ' ') tap("4");
+      for (const trainer::SheetRow &r : trainer::SHEET) {
+        if (r.ch != *s) continue;
+        if (*s >= '0' && *s <= '9') { key(1, true); tap(r.keys + 1); key(1, false); }
+        else tap(r.keys);
+      }
+    }
+  }
+  void arrows() { key(4, true); tap("3"); key(4, false); }
+  std::string text() { return t.view().text; }
+  std::string letter() { return std::string(t.view().elements) + (t.view().letter ? t.view().letter : '?'); }
+  std::string page() { return std::to_string(t.view().page); }
+  void shot(const char *name) {
+    static uint16_t frame[trainer::WIDTH * trainer::HEIGHT];
+    trainer::draw(t.view(), layout, frame);
+    if (!dir) return;
+    FILE *f = fopen((std::string(dir) + "/" + name + ".ppm").c_str(), "wb");
+    if (!f) return;
+    fprintf(f, "P6 %d %d 255\n", trainer::WIDTH, trainer::HEIGHT);
+    for (uint16_t p : frame) {
+      const uint16_t v = (uint16_t)(p << 8 | p >> 8);
+      const uint8_t rgb[3] = {(uint8_t)((v >> 11) * 255 / 31), (uint8_t)(((v >> 5) & 63) * 255 / 63),
+                              (uint8_t)((v & 31) * 255 / 31)};
+      fwrite(rgb, 1, 3, f);
+    }
+    fclose(f);
+  }
+};
+
+int main(int argc, char **argv) {
+  if (argc > 1) dir = argv[1];
+
+  // Every cheat sheet entry types its own character.
+  for (const trainer::SheetRow &r : trainer::SHEET) {
+    Rig rig;
+    const char s[2] = {r.ch, 0};
+    rig.type(s);
+    check(std::string("sheet ") + r.ch, rig.text(), s);
+  }
+  check("sheet size", std::to_string(sizeof(trainer::SHEET) / sizeof(trainer::SHEET[0])), "54");
+
+  Rig a;
+  a.shot("00-empty");
+  a.type("MORSE CODE IS FUN AN");
+  check("text", a.text(), "MORSE CODE IS FUN AN");
+  a.tap("2");
+  a.key(3, true);
+  a.key(4, true);
+  check("in progress", a.letter(), "-..D");
+  a.shot("01-typing");
+  a.key(3, false);
+  a.key(4, false);
+  check("typed", a.text(), "MORSE CODE IS FUN AND");
+  a.shot("02-typed");
+
+  a.tap("3");
+  a.key(1, true);
+  check("double held", a.letter(), "..I");
+  a.key(1, false);
+  a.tap("1");  // backspace
+  check("backspace", a.text(), "MORSE CODE IS FUN AND");
+  a.tap("3");
+  a.wait();
+  check("cancelled", a.letter(), "?");
+
+  a.key(1, true);
+  a.shot("03-numbers");
+  a.tap("33");
+  check("numbers", a.letter(), "..---2");
+  a.shot("04-number-2");
+  a.key(1, false);
+  check("number typed", a.text(), "MORSE CODE IS FUN AND2");
+
+  a.arrows();
+  a.tap("33");
+  check("left", std::to_string(a.t.view().cursor), "20");
+  a.shot("05-arrows");
+  a.tap("2");
+  a.key(2, true);
+  a.shot("06-option");
+  a.tap("0");
+  a.key(2, false);
+  check("option backspace", a.text(), "MORSE CODE IS FUN D2");
+  a.wait();
+  a.tap("222");
+  a.key(2, true);
+  a.tap("0");
+  a.key(2, false);
+  check("command backspace", a.text(), "D2");
+  a.wait();
+  check("sheet closed", a.page(), "-1");
+  a.tap("4");
+  a.shot("07-sheet1");
+  a.tap("4");
+  a.shot("08-sheet2");
+  a.tap("4");
+  a.shot("09-sheet3");
+  a.tap("4");
+  check("sheet wraps", a.page(), "0");
+  a.tap("1");
+  check("sheet up", a.page(), "2");
+  a.tap("0");
+  check("exit closes the sheet", a.page(), "-1");
+
+  // Longer than the memory: keeps going, dropping the oldest text.
+  Rig b;
+  for (int i = 0; i < 60; i++) b.type("WXYZ ");
+  check("long text", b.text().substr(b.text().size() - 10), "WXYZ WXYZ ");
+  b.type("$$$");
+  b.shot("10-long");
+  Rig w;
+  for (int i = 0; i < 40; i++) { w.type("M"); w.shot("11-one-word"); }
+  Rig c;
+  c.type("AB");
+  c.key(1, true); c.key(4, true); c.key(4, false); c.key(1, false);
+  check("return", c.text(), "AB\n");
+  c.shot("12-return");
+  c.type("C");
+  c.arrows();
+  c.key(2, true);
+  c.shot("13-shift");
+
+  printf("trainer: %s\n", failed ? "FAILED" : "all passed");
+  return failed ? 1 : 0;
+}

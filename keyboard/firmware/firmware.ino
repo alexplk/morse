@@ -1,17 +1,24 @@
-// Morse keyboard firmware, step 1: a USB keyboard.
+// Morse keyboard firmware: a USB keyboard with a trainer on its screen.
 //
 // Six keys are read, run through the layout interpreter (src/engine, ported
 // from the web app), and whatever it types is sent to the computer as key
-// presses. USB serial prints each key event and what it typed, for debugging.
+// presses. The screen shows the keys, the letter being keyed and the text
+// (src/trainer), with or without a computer. USB serial prints each key event
+// and what it typed, for debugging.
 //
 // Board: ProMicro nRF52840 (nice!nano clone). Built with the Adafruit nRF52
 // core for the nRF52840 DK (pca10056) variant, whose Arduino pin numbers are
 // the chip's own: P0.17 is 17, P1.00 is 32. See ../README.md.
 
+#include <Adafruit_GFX.h>
+#include <Adafruit_ST7789.h>
 #include <Adafruit_TinyUSB.h>
+#include <SPI.h>
 
 #include "src/engine/engine.h"
 #include "src/layouts.h"
+#include "src/screen.h"
+#include "src/trainer/trainer.h"
 
 // The layout to type with: one of the layouts in src/layouts.cpp.
 static const kb::Layout &LAYOUT = kb::dotDashDoubleLast1;
@@ -20,10 +27,10 @@ static constexpr uint8_t P0(uint8_t n) { return n; }
 static constexpr uint8_t P1(uint8_t n) { return 32 + n; }
 
 // Key pins in layout key order: R1C1, R1C2, R1C3, R2C1, R2C2, R2C3.
-static const uint8_t KEY_PINS[] = {P0(17), P0(20), P0(22), P0(24), P1(0), P0(11)};
+static const uint8_t KEY_PINS[] = {P0(17), P0(20), P0(22), P0(11), P1(0), P0(24)};
 static const uint8_t KEY_COUNT = sizeof(KEY_PINS);
 static const uint8_t PIN_LED = P0(15);
-static const uint8_t PIN_VCC_ON = P0(13);  // HIGH powers the VCC pin (the screen, later)
+static const uint8_t PIN_VCC_ON = P0(13);  // HIGH powers the VCC pin (the screen)
 static const uint32_t DEBOUNCE_MS = 5;
 
 static const char *const KEY_NAMES[] = {"R1C1", "R1C2", "R1C3", "R2C1", "R2C2", "R2C3"};
@@ -82,7 +89,12 @@ static char hidChar(char c) {
 }
 
 static void serviceKeyboard() {
-  if (!TinyUSBDevice.mounted() || !usbKeyboard.ready()) return;
+  if (!TinyUSBDevice.mounted()) {  // no computer: don't save keys up for the next one
+    queueLen = 0;
+    keyDownSent = false;
+    return;
+  }
+  if (!usbKeyboard.ready()) return;
   if (keyDownSent) {
     usbKeyboard.keyboardRelease(0);
     keyDownSent = false;
@@ -100,6 +112,7 @@ static void serviceKeyboard() {
 // --- Keys and interpreter -----------------------------------------------------
 
 static kb::State state;
+static trainer::Trainer coach(LAYOUT);
 static bool keyDown[KEY_COUNT];
 static uint32_t keyChangedAt[KEY_COUNT];
 static uint32_t lastEventAt = 0;
@@ -162,6 +175,11 @@ void setup() {
 
   Serial.begin(115200);
   kb::reset(state);
+
+  // Reading keys comes before drawing: this task interrupts the screen's.
+  vTaskPrioritySet(nullptr, TASK_PRIO_NORMAL);
+  screen::begin(LAYOUT);
+  screen::show(coach.view());
 }
 
 void loop() {
@@ -177,17 +195,22 @@ void loop() {
     kb::step(LAYOUT, state, i, down, out);
     Serial.printf("%8lu  %s %-4s ", (unsigned long)now, KEY_NAMES[i], down ? "down" : "up");
     printTyped(out);
-    Serial.println();
+    Serial.printf("  (last frame: draw %u, send %u ms)\n", screen::drawMs, screen::sendMs);
     handle(out);
+    coach.update(state, out);
+    screen::show(coach.view());
   }
 
   if (kb::canExpire(LAYOUT, state) && now - lastEventAt >= LAYOUT.timeoutMs) {
     kb::expire(LAYOUT, state, out);
     lastEventAt = now;
     Serial.printf("%8lu  timeout\n", (unsigned long)now);
+    coach.update(state, out);
+    screen::show(coach.view());
   }
 
   serviceKeyboard();
   // Red LED (P0.15): on while a letter is being keyed.
   digitalWrite(PIN_LED, state.len > 0 || state.held ? HIGH : LOW);
+  delay(1);  // leaves the time between to the screen
 }
