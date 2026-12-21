@@ -154,17 +154,64 @@ DFU mode". A computer
 keyboard layout other than US types some symbols wrong (the board sends US key
 positions).
 
-## Trainer screen
+## Sleep, wake and apps
 
-The firmware is the keyboard and the trainer at once: everything typed goes to
-the computer over USB and shows on the screen. Without a computer the trainer
-works alone.
+Press any five or more keys at once and the device sleeps: the screen loses power and the
+chip stops until a key goes down. Any key wakes it with the screen still dark.
+Type the key of an entry in `config.md` and its app starts on the last letter, no
+space needed; a 3 second pause starts the word over. The red LED shows letters
+being keyed.
+
+| Command | App |
+|---|---|
+| `trainer` | For practising: typing only shows on the screen, nothing is sent |
+| `keyboard` | USB keyboard; with `bt: name`, a Bluetooth one |
+| `morse` | Morse code chart: up and down turn its three pages, exit (R1C1) goes back to sleep |
+
+Plugged in or reset, it starts the first app in the file. If the file has none, or
+a mistake at startup, the built-in config is used so something can always wake it.
+
+- Asleep it keeps its memory (System ON idle), so the key that wakes it already
+  counts as the first stroke. System OFF would restart it and lose the first letters.
+- Key combinations that mean nothing are ignored until every key is up, so too few
+  keys for sleep type nothing: both commit keys with any other key, a third key
+  while `⏎` and `·` are still down, and any four keys. `⏎` and `⏎⏎` alone are
+  still return. Code: `src/engine/guard.*`, in front of the interpreter.
+- While three or more keys are down nothing new is sent, so a combination can
+  still be dropped.
+- `/t` starts before `/tr` can be typed out: the screen warns that `/tr` can't be
+  reached.
+- `trainer` and `keyboard` share one screen. It starts with a title above the keys
+  (`Trainer`, `USB-C / Keyboard`, or the Bluetooth name), which gives way to the
+  text at the first key press. It comes back while there is no connection.
+- Code: `src/shell` picks the app, `src/screen.cpp` switches the panel.
+
+### Bluetooth
+
+```
+/i
+keyboard
+bt: iphone
+```
+
+- The first time, it waits to be paired: pick "Morse iphone" in the phone's or
+  computer's Bluetooth settings. After that it reconnects by itself.
+- Every `bt:` name is a separate keyboard with its own address and pairing, so a
+  device only ever sees its own. Only the one whose app is running is on the air.
+- To pair again: forget the keyboard on the other device, then hold `·–` (R1C1)
+  for 3 seconds while the screen says "connecting...".
+- Pairings are kept in the chip, not on the config disk. Code: `src/bt`.
+
+## The typing screen
+
+Everything typed shows on the screen. `keyboard` also sends it to the computer or
+phone; `trainer` sends nothing.
 
 - **Typing:** the last two lines of text, the dots and dashes so far, the letter
   they make, and the six keys (green while pressed).
 - **Modes:** the keys show what they do in the mode, with the modifiers held.
 - **Cheat sheet:** up or down in arrows mode opens it and turns its three pages;
-  leaving the mode closes it. The arrows still go to the computer too.
+  leaving the mode closes it. In `keyboard` the arrows are sent too.
 
 Code: `src/trainer/trainer.*` keeps what to show, `src/trainer/draw.*` draws it,
 and `src/screen.*` sends it to the panel from its own task, so reading keys never
@@ -183,22 +230,23 @@ read.
 ```
 /t
 trainer
-param1: string value
-param2: 42
 
 /i
 keyboard
+bt: iphone
 layout: layout-1
 ```
 
 `/key` starts an entry, the next line is its command, and `name: value` lines are
 its parameters: plain text to the end of the line, no quotes. Blank lines and
 anything before the first entry are ignored. Limits: 4 KB, 64 entries, 128
-parameters. Nothing uses the entries yet.
+parameters. An entry with only `name: value` lines (a layout, later) has no command.
 
 - The disk is 128 KB of the chip's flash, at `0xCD000`, right below the core's own
   storage. Firmware updates leave it alone; the firmware can grow to 668 KB before
   it reaches it.
+- `keyboard/config.md` in this repo is a copy of the one in use, for reference and
+  versions. Nothing reads it: copy it over by hand, either way.
 - Eject it before unplugging, or macOS complains. Ejected, it stays away until the
   board restarts or is plugged in again; the keyboard keeps working.
 - Code: `src/config` parses the file, `src/disk/fat.*` is the little of FAT12 that

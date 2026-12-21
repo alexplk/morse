@@ -13,6 +13,12 @@ static const int16_t WIDTH = 280;
 static const int16_t HEIGHT = 240;
 
 // frame: WIDTH × HEIGHT RGB565 pixels, high byte first (as the screen takes them).
-void draw(const View &view, const kb::Layout &layout, uint16_t *frame);
+// With a title, that and a line and a hint under it stand where the text goes.
+void draw(const View &view, const kb::Layout &layout, uint16_t *frame, const char *title = "", const char *detail = "",
+          const char *hint = "");
+// One of three pages of Morse code: letters, numbers and symbols, more symbols.
+void drawChart(uint8_t page, uint16_t *frame);
+// Only a title and a line under it.
+void drawMessage(const char *title, const char *detail, uint16_t *frame);
 
 }  // namespace trainer

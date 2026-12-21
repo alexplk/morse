@@ -18,6 +18,21 @@ static void check(const std::string &what, const std::string &got, const std::st
   printf("FAIL %s: got \"%s\", want \"%s\"\n", what.c_str(), got.c_str(), want.c_str());
 }
 
+static void save(const char *name, const uint16_t *frame) {
+  if (!dir) return;
+  FILE *f = fopen((std::string(dir) + "/" + name + ".ppm").c_str(), "wb");
+  if (!f) return;
+  fprintf(f, "P6 %d %d 255\n", trainer::WIDTH, trainer::HEIGHT);
+  for (int i = 0; i < trainer::WIDTH * trainer::HEIGHT; i++) {
+    const uint16_t p = frame[i];
+    const uint16_t v = (uint16_t)(p << 8 | p >> 8);
+    const uint8_t rgb[3] = {(uint8_t)((v >> 11) * 255 / 31), (uint8_t)(((v >> 5) & 63) * 255 / 63),
+                            (uint8_t)((v & 31) * 255 / 31)};
+    fwrite(rgb, 1, 3, f);
+  }
+  fclose(f);
+}
+
 struct Rig {
   const kb::Layout &layout = kb::dotDashDoubleLast1;
   kb::State state;
@@ -54,17 +69,7 @@ struct Rig {
   void shot(const char *name) {
     static uint16_t frame[trainer::WIDTH * trainer::HEIGHT];
     trainer::draw(t.view(), layout, frame);
-    if (!dir) return;
-    FILE *f = fopen((std::string(dir) + "/" + name + ".ppm").c_str(), "wb");
-    if (!f) return;
-    fprintf(f, "P6 %d %d 255\n", trainer::WIDTH, trainer::HEIGHT);
-    for (uint16_t p : frame) {
-      const uint16_t v = (uint16_t)(p << 8 | p >> 8);
-      const uint8_t rgb[3] = {(uint8_t)((v >> 11) * 255 / 31), (uint8_t)(((v >> 5) & 63) * 255 / 63),
-                              (uint8_t)((v & 31) * 255 / 31)};
-      fwrite(rgb, 1, 3, f);
-    }
-    fclose(f);
+    save(name, frame);
   }
 };
 
@@ -166,6 +171,28 @@ int main(int argc, char **argv) {
   c.shot("14-notice");
   c.key(3, true);
   check("a key clears the notice", c.t.view().notice, "");
+
+  if (dir) {
+    static uint16_t frame[trainer::WIDTH * trainer::HEIGHT];
+    for (uint8_t p = 0; p < 3; p++) {
+      trainer::drawChart(p, frame);
+      save(("15-chart" + std::to_string(p)).c_str(), frame);
+    }
+    Rig k;
+    const char *const TITLES[][3] = {{"Trainer", "", ""}, {"USB-C", "Keyboard", ""}, {"iphone", "Keyboard", ""},
+                                     {"iphone", "pair with \"Morse iphone\"", ""}, {"iphone", "connecting...", "hold .- to pair again"}};
+    char shot[] = "16-title0";
+    for (auto &t : TITLES) {
+      trainer::draw(k.t.view(), k.layout, frame, t[0], t[1], t[2]);
+      save(shot, frame);
+      shot[8]++;
+    }
+    k.t.notice("config loaded: 4");
+    trainer::draw(k.t.view(), k.layout, frame, "Trainer");
+    save("17-notice", frame);
+    trainer::drawMessage("No such app", "config", frame);
+    save("18-message", frame);
+  }
 
   printf("trainer: %s\n", failed ? "FAILED" : "all passed");
   return failed ? 1 : 0;

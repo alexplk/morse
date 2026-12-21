@@ -44,7 +44,7 @@ bool Config::parse(uint16_t len) {
     if (!*s) continue;
     Entry *entry = entryCount_ ? &entries_[entryCount_ - 1] : nullptr;
     if (*s == '/') {
-      if (entry && !entry->command) return fail(keyLine, "no command");
+      if (entry && !entry->command && !entry->paramCount) return fail(keyLine, "no command");
       const char *key = trim(s + 1);
       if (!*key) return fail(line, "no key");
       if (find(key)) return fail(line, "key used twice");
@@ -54,11 +54,11 @@ bool Config::parse(uint16_t len) {
       continue;
     }
     if (!entry) continue;  // notes before the first entry
-    if (!entry->command) {
+    char *colon = strchr(s, ':');
+    if (!entry->command && !entry->paramCount && !colon) {
       entry->command = s;
       continue;
     }
-    char *colon = strchr(s, ':');
     if (!colon) return fail(line, "no colon");
     *colon = 0;
     const char *name = trim(s);
@@ -67,7 +67,7 @@ bool Config::parse(uint16_t len) {
     params_[paramCount_++] = Param{name, trim(colon + 1)};
     entry->paramCount++;
   }
-  if (entryCount_ && !entries_[entryCount_ - 1].command) return fail(keyLine, "no command");
+  if (entryCount_ && !entries_[entryCount_ - 1].command && !entries_[entryCount_ - 1].paramCount) return fail(keyLine, "no command");
   return true;
 }
 

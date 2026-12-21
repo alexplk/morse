@@ -41,9 +41,9 @@ as the 0.96" ST7735 module the README planned for. It reuses those pins:
 
 ## Settled
 
-- The trainer is also the USB keyboard. Up and down in arrows mode go to the
-  computer and turn the cheat sheet's pages; with a modifier held they only go
-  to the computer.
+- The trainer sends nothing; the `keyboard` app has the same screen and sends.
+  Up and down in arrows mode turn the cheat sheet's pages, and in `keyboard` also
+  go to the computer; with a modifier held they don't turn pages.
 - Works with the wiring above: ST7789, 32 MHz SPI, colours right, inverted (IPS).
 - Upright by the labels on the module's board is `setRotation(2)`. The trainer
   runs landscape, turned 90° counter-clockwise from that: `setRotation(1)`, 280 × 240.

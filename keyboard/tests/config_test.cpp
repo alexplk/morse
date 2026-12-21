@@ -30,7 +30,7 @@ static std::string parse(const std::string &text) {
   std::string r;
   for (uint8_t i = 0; i < c.count(); i++) {
     const config::Entry &e = c.entry(i);
-    r += std::string(r.empty() ? "" : " ") + e.key + "=" + e.command + "(";
+    r += std::string(r.empty() ? "" : " ") + e.key + "=" + (e.command ? e.command : "") + "(";
     for (uint8_t k = 0; k < e.paramCount; k++) r += std::string(k ? "," : "") + c.param(e, k).name + "=" + c.param(e, k).value;
     r += ")";
   }
@@ -58,15 +58,16 @@ static int useImage(const char *path) {
 int main(int argc, char **argv) {
   if (argc > 1) return useImage(argv[1]);
 
-  const std::string example = "t=trainer(param1=string value,param2=42) i=keyboard(layout=layout-1) c=config(layout=layout-1)";
+  const std::string example = "t=trainer() k=keyboard() i=keyboard(bt=iphone,layout=layout-1) m=morse()";
   check("example", parse(config::DEFAULT_TEXT), example);
-  check("find", c.param(*c.find("T"), "PARAM2"), "42");
+  check("find", c.param(*c.find("I"), "BT"), "iphone");
   check("no such key", c.find("x") ? "found" : "none", "none");
   check("empty", parse(""), "");
   check("no newline at the end", parse("/a\nb"), "a=b()");
-  check("spaces and Windows lines", parse("\r\n  / a \r\n\r\n  do this:  now \r\n x :  1: 2 \r\ny:\r\n"), "a=do this:  now(x=1: 2,y=)");
+  check("spaces and Windows lines", parse("\r\n  / a \r\n\r\n  do this  now \r\n x :  1: 2 \r\ny:\r\n"), "a=do this  now(x=1: 2,y=)");
   check("slash in a value", parse("/a\nb\nc: /d/e\n"), "a=b(c=/d/e)");
   check("notes first", parse("my config\n\n/a\nb\n"), "a=b()");
+  check("only parameters", parse("/layout-alex\nbase-layout: layout-1\nlayer -: morse\n"), "layout-alex=(base-layout=layout-1,layer -=morse)");
   check("no command", parse("/a\n\n/b\nc"), "line 1: no command");
   check("no command at the end", parse("/a\nb\n/c\n\n"), "line 3: no command");
   check("no colon", parse("/a\nb\nc: 1\noops\n"), "line 4: no colon");

@@ -6,7 +6,7 @@
 //   param2: 42
 //
 // "/key" starts an entry, the next line is its command, and the lines after that
-// are "name: value". Blank lines, extra spaces and anything before the first entry
+// are "name: value". An entry with only those (a layout, say) has no command. Blank lines, extra spaces and anything before the first entry
 // don't matter. Values are plain text to the end of the line.
 
 #pragma once
@@ -25,7 +25,7 @@ struct Param {
 
 struct Entry {
   const char *key;
-  const char *command;
+  const char *command;  // or nullptr
   uint8_t firstParam, paramCount;
 };
 

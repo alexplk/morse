@@ -1,9 +1,10 @@
-// Morse keyboard firmware: a USB keyboard with a trainer on its screen.
+// Morse keyboard firmware: a USB keyboard with a screen and a few apps.
 //
 // Six keys are read, run through the layout interpreter (src/engine, ported
 // from the web app), and whatever it types is sent to the computer as key
-// presses. The screen shows the keys, the letter being keyed and the text
-// (src/trainer), with or without a computer. USB serial prints each key event
+// presses. Pressing five or more keys puts it to sleep; typing a key from config.md
+// (src/shell) wakes it into that app: the trainer (src/trainer), the plain
+// keyboard or the Morse chart. USB serial prints each key event
 // and what it typed, for debugging. It is also a USB disk with config.md on it,
 // read again whenever it is saved (src/disk, src/config).
 //
@@ -12,17 +13,21 @@
 // the chip's own: P0.17 is 17, P1.00 is 32. See ../README.md.
 
 #include <Adafruit_GFX.h>
-#include <Adafruit_ST7789.h>
 #include <Adafruit_TinyUSB.h>
+#include <InternalFileSystem.h>
 #include <SPI.h>
+#include <bluefruit.h>
 
+#include "src/bt/bt.h"
 #include "src/config/config.h"
 #include "src/config/default_config.h"
 #include "src/disk/disk.h"
 #include "src/disk/fat.h"
 #include "src/engine/engine.h"
+#include "src/engine/guard.h"
 #include "src/layouts.h"
 #include "src/screen.h"
+#include "src/shell/shell.h"
 #include "src/trainer/trainer.h"
 
 // The layout to type with: one of the layouts in src/layouts.cpp.
@@ -35,12 +40,13 @@ static constexpr uint8_t P1(uint8_t n) { return 32 + n; }
 static const uint8_t KEY_PINS[] = {P0(17), P0(20), P0(22), P0(11), P1(0), P0(24)};
 static const uint8_t KEY_COUNT = sizeof(KEY_PINS);
 static const uint8_t PIN_LED = P0(15);
-static const uint8_t PIN_VCC_ON = P0(13);  // HIGH powers the VCC pin (the screen)
 static const uint32_t DEBOUNCE_MS = 5;
 
 static const char *const KEY_NAMES[] = {"R1C1", "R1C2", "R1C3", "R2C1", "R2C2", "R2C3"};
 
-// --- USB keyboard ------------------------------------------------------------
+static shell::Shell apps;
+
+// --- Keyboard ------------------------------------------------------------
 
 static const uint8_t HID_REPORT[] = {TUD_HID_REPORT_DESC_KEYBOARD()};
 static Adafruit_USBD_HID usbKeyboard;
@@ -55,6 +61,10 @@ static Press queue[64];
 static const uint8_t QUEUE_SIZE = sizeof(queue) / sizeof(queue[0]);
 static uint8_t queueHead = 0, queueLen = 0;
 static bool keyDownSent = false;
+// Three or more keys down may be on the way to sleep: wait with sending, so
+// what they do on the way (commit, then dot, then dash is an arrow) isn't typed.
+static bool holdBack = false;
+static uint8_t queuedBefore = 0;  // queueLen when it started
 
 static void enqueue(uint8_t modifier, uint8_t keycode) {
   if (queueLen == QUEUE_SIZE) return;
@@ -93,30 +103,37 @@ static char hidChar(char c) {
   return 0;
 }
 
+// Sends one press or release over whatever the running app types to. False: later.
+static bool sendKey(uint8_t modifier, uint8_t keycode) {
+  if (apps.bluetooth()) return bt::send(modifier, keycode);
+  if (!usbKeyboard.ready()) return false;
+  uint8_t keys[6] = {keycode, 0, 0, 0, 0, 0};
+  return usbKeyboard.keyboardReport(0, modifier, keys);
+}
+
 static void serviceKeyboard() {
-  if (!TinyUSBDevice.mounted()) {  // no computer: don't save keys up for the next one
+  // Nobody there: don't save keys up for later.
+  if (apps.bluetooth() ? bt::state() != bt::State::Connected : !TinyUSBDevice.mounted()) {
     queueLen = 0;
     keyDownSent = false;
     return;
   }
-  if (!usbKeyboard.ready()) return;
   if (keyDownSent) {
-    usbKeyboard.keyboardRelease(0);
-    keyDownSent = false;
+    if (sendKey(0, 0)) keyDownSent = false;
     return;
   }
-  if (queueLen == 0) return;
+  if (queueLen == 0 || holdBack) return;
   const Press p = queue[queueHead];
+  if (!sendKey(p.modifier, p.keycode)) return;
   queueHead = (queueHead + 1) % QUEUE_SIZE;
   queueLen--;
-  uint8_t keys[6] = {p.keycode, 0, 0, 0, 0, 0};
-  usbKeyboard.keyboardReport(0, p.modifier, keys);
   keyDownSent = true;
 }
 
 // --- Keys and interpreter -----------------------------------------------------
 
 static kb::State state;
+static kb::Guard keyGuard;
 static trainer::Trainer coach(LAYOUT);
 static bool keyDown[KEY_COUNT];
 static uint32_t keyChangedAt[KEY_COUNT];
@@ -169,11 +186,35 @@ static const uint32_t NOTICE_MS = 4000;
 // The config in use. Pointers into it are good until the next loadConfig().
 static const config::Config &currentConfig() { return configs[configInUse]; }
 
+static shell::Link currentLink() {
+  if (!apps.bluetooth()) return TinyUSBDevice.mounted() ? shell::Link::Usb : shell::Link::None;
+  switch (bt::state()) {
+    case bt::State::Pairing: return shell::Link::BtPairing;
+    case bt::State::Looking: return shell::Link::BtLooking;
+    case bt::State::Connected: return shell::Link::BtConnected;
+    default: return shell::Link::None;
+  }
+}
+
+static void refresh() {
+  static shell::View view;
+  apps.fill(view, coach.view(), currentLink());
+  screen::show(view);
+}
+
 static void notice(const char *text) {
   Serial.println(text);
   coach.notice(text);
-  screen::show(coach.view());
+  refresh();
   noticeAt = millis() | 1;
+}
+
+// Something must be able to wake the device: without a good config, the built-in one.
+static void useDefaults() {
+  if (shell::firstApp(currentConfig())) return;
+  config::Config &c = configs[configInUse];
+  strcpy(c.text(), config::DEFAULT_TEXT);
+  c.parse(sizeof(config::DEFAULT_TEXT) - 1);
 }
 
 static void loadConfig() {
@@ -182,6 +223,7 @@ static void loadConfig() {
   char message[40];
   if (len < 0) {
     configHash = 0;
+    useDefaults();
     return notice(len == fat::NOT_FOUND ? "config.md is missing" : len == fat::TOO_LONG ? "config.md is too long" : "can't read the disk");
   }
   // Computers also write to the disk without changing the file.
@@ -191,22 +233,72 @@ static void loadConfig() {
   configHash = hash;
   if (!next.parse((uint16_t)len)) {
     snprintf(message, sizeof(message), "config line %u: %s", next.errorLine(), next.error());
+    useDefaults();
     return notice(message);
+  }
+  if (!shell::firstApp(next)) {
+    useDefaults();
+    return notice("config has no apps");
   }
   configInUse ^= 1;
   for (uint8_t i = 0; i < next.count(); i++) {
     const config::Entry &e = next.entry(i);
-    Serial.printf("config: %s = %s", e.key, e.command);
+    Serial.printf("config: %s = %s", e.key, e.command ? e.command : "-");
     for (uint8_t k = 0; k < e.paramCount; k++) Serial.printf(", %s: %s", next.param(e, k).name, next.param(e, k).value);
     Serial.println();
   }
-  snprintf(message, sizeof(message), "config loaded: %u", next.count());
+  if (const config::Entry *e = shell::hidden(next)) snprintf(message, sizeof(message), "/%.12s can't be reached", e->key);
+  else snprintf(message, sizeof(message), "config loaded: %u", next.count());
   notice(message);
 }
 
+// --- Sleep --------------------------------------------------------------------
+
+// Asleep the chip keeps its memory and stops until a key goes down. (Its deepest
+// sleep saves about a microamp more, but restarts it, losing the first letters.)
+
+static const uint8_t KEY_EXIT = 0, KEY_UP = 1, KEY_DOWN = 4;  // in the Morse chart
+static const uint8_t SLEEP_KEYS = 5;  // this many down at once, any of them
+static const uint32_t PAIR_AGAIN_MS = 3000;
+static const uint32_t WORD_MS = 3000;  // a pause this long starts the word over
+static SemaphoreHandle_t wakeSignal;
+
+static void onKeyPin() {
+  BaseType_t woken = pdFALSE;
+  xSemaphoreGiveFromISR(wakeSignal, &woken);
+  portYIELD_FROM_ISR(woken);
+}
+
+static void waitForKey() {
+  xSemaphoreTake(wakeSignal, 0);
+  for (uint8_t pin : KEY_PINS) attachInterrupt(pin, onKeyPin, FALLING);
+  bool pressed = false;  // since the keys were last read
+  for (uint8_t i = 0; i < KEY_COUNT; i++) pressed |= (digitalRead(KEY_PINS[i]) == LOW) != keyDown[i];
+  // On USB, look now and then whether the config changed.
+  if (!pressed) pressed = xSemaphoreTake(wakeSignal, ms2tick(TinyUSBDevice.mounted() ? 100 : 2000)) == pdTRUE;
+  for (uint8_t pin : KEY_PINS) detachInterrupt(pin);
+  if (pressed) lastEventAt = millis();
+}
+
+static void goToSleep() {
+  Serial.println("asleep");
+  queueLen = 0;
+  kb::reset(state);
+  coach.reset();
+  noticeAt = 0;
+  if (apps.bluetooth()) bt::stop();
+  apps.sleep();
+  refresh();
+}
+
+static void startApp(const config::Entry &entry) {
+  Serial.printf("start /%s: %s\n", entry.key, entry.command);
+  apps.start(currentConfig(), entry);
+  if (apps.bluetooth() && !bt::start(apps.bluetooth())) Serial.println("Bluetooth can't start");
+  refresh();
+}
+
 void setup() {
-  pinMode(PIN_VCC_ON, OUTPUT);
-  digitalWrite(PIN_VCC_ON, HIGH);
   pinMode(PIN_LED, OUTPUT);
   for (uint8_t pin : KEY_PINS) pinMode(pin, INPUT_PULLUP);
 
@@ -232,47 +324,120 @@ void setup() {
   // Reading keys comes before drawing: this task interrupts the screen's.
   vTaskPrioritySet(nullptr, TASK_PRIO_NORMAL);
   screen::begin(LAYOUT);
-  screen::show(coach.view());
-  if (haveDisk) loadConfig();
-  else notice("no room for the disk");
+  wakeSignal = xSemaphoreCreateBinary();
+  if (haveDisk) {
+    loadConfig();
+  } else {
+    useDefaults();
+    notice("no room for the disk");
+  }
+  // Just plugged in or reset: start the first app, so there is something to see.
+  startApp(*shell::firstApp(currentConfig()));
+}
+
+static void readKey(uint8_t i, bool down) {
+  const uint32_t now = millis();
+  lastEventAt = now;
+  uint8_t held = 0;
+  for (bool k : keyDown) held += k;
+  if (held >= 3 && !holdBack) queuedBefore = queueLen;
+  holdBack = held >= 3;
+  const kb::Verdict verdict = kb::guard(LAYOUT, keyGuard, state, i, down);
+  if (down && held >= SLEEP_KEYS) return goToSleep();
+
+  kb::Output out;
+  out.clear();
+  if (apps.app() == shell::App::Morse) {
+    if (!down) return;
+    if (i == KEY_EXIT) return goToSleep();  // later: back to the app it was opened from
+    if (i == KEY_UP || i == KEY_DOWN) apps.turnPage(i == KEY_UP ? -1 : 1);
+    return refresh();
+  }
+
+  if (verdict != kb::Verdict::Pass) {
+    if (verdict == kb::Verdict::Dropped) {
+      Serial.printf("%8lu  combination ignored\n", (unsigned long)now);
+      if (holdBack) queueLen = queuedBefore;  // what its keys did on the way
+      coach.update(state, out);
+      refresh();
+    }
+    return;
+  }
+
+  kb::step(LAYOUT, state, i, down, out);
+  Serial.printf("%8lu  %s %-4s ", (unsigned long)now, KEY_NAMES[i], down ? "down" : "up");
+  printTyped(out);
+  Serial.printf("  (last frame: draw %u, send %u ms)\n", screen::drawMs, screen::sendMs);
+
+  if (apps.app() == shell::App::Asleep) {
+    // Arrows mode has no use here, and would swallow the next letters.
+    if (state.mode >= 0 && !LAYOUT.modes[state.mode].untilRelease) kb::reset(state);
+    if (const config::Entry *e = apps.typed(currentConfig(), out)) startApp(*e);
+    return;
+  }
+  if (down) apps.typing();
+  if (apps.typesToUsb() || apps.bluetooth()) handle(out);
+  coach.update(state, out);
+  refresh();
 }
 
 void loop() {
   const uint32_t now = millis();
-  kb::Output out;
 
   for (uint8_t i = 0; i < KEY_COUNT; i++) {
     const bool down = digitalRead(KEY_PINS[i]) == LOW;
     if (down == keyDown[i] || now - keyChangedAt[i] < DEBOUNCE_MS) continue;
     keyDown[i] = down;
     keyChangedAt[i] = now;
-    lastEventAt = now;
-    kb::step(LAYOUT, state, i, down, out);
-    Serial.printf("%8lu  %s %-4s ", (unsigned long)now, KEY_NAMES[i], down ? "down" : "up");
-    printTyped(out);
-    Serial.printf("  (last frame: draw %u, send %u ms)\n", screen::drawMs, screen::sendMs);
-    handle(out);
-    coach.update(state, out);
-    screen::show(coach.view());
+    readKey(i, down);
   }
 
-  if (kb::canExpire(LAYOUT, state) && now - lastEventAt >= LAYOUT.timeoutMs) {
+  if (kb::canExpire(LAYOUT, state) && now - lastEventAt >= LAYOUT.timeoutMs && (int32_t)(now - lastEventAt) > 0) {
+    kb::Output out;
     kb::expire(LAYOUT, state, out);
-    lastEventAt = now;
     Serial.printf("%8lu  timeout\n", (unsigned long)now);
     coach.update(state, out);
-    screen::show(coach.view());
+    refresh();
   }
 
   if (disk::changed()) loadConfig();
   if (noticeAt && now - noticeAt >= NOTICE_MS && (int32_t)(now - noticeAt) > 0) {
     noticeAt = 0;
     coach.notice("");
-    screen::show(coach.view());
+    refresh();
+  }
+  static bool usbWas = false;
+  if (TinyUSBDevice.mounted() != usbWas) {
+    usbWas = !usbWas;
+    refresh();
+  }
+
+  if (bt::poll()) {
+    static const char *const NAMES[] = {"off", "pairing", "looking", "connected"};
+    Serial.printf("bluetooth: %s\n", NAMES[(int)bt::state()]);
+    if (bt::state() == bt::State::Connected) coach.reset();  // what was typed to nobody
+    refresh();
+  }
+  // Top left alone, held: pair with another device under this name.
+  if (bt::state() == bt::State::Looking && state.held == 1u << KEY_EXIT && millis() - lastEventAt >= PAIR_AGAIN_MS) {
+    bt::forget();
+    kb::reset(state);
+    coach.reset();
+    refresh();
   }
 
   serviceKeyboard();
   // Red LED (P0.15): on while a letter is being keyed.
   digitalWrite(PIN_LED, state.len > 0 || state.held ? HIGH : LOW);
-  delay(1);  // leaves the time between to the screen
+
+  const uint32_t quiet = millis() - lastEventAt;
+  if (apps.app() == shell::App::Message && quiet >= NOTICE_MS) goToSleep();
+  if (apps.app() == shell::App::Asleep && quiet >= WORD_MS) {
+    apps.forget();
+    kb::reset(state);
+    digitalWrite(PIN_LED, LOW);
+    waitForKey();
+  } else {
+    delay(1);  // leaves the time between to the screen
+  }
 }

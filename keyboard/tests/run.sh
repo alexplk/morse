@@ -10,6 +10,12 @@ c++ -std=c++17 -Wall -Wextra -Werror -I "$src" -I "$here" \
   "$here/engine_test.cpp" "$src/engine/engine.cpp" "$src/layouts.cpp" -o "$out"
 "$out"
 
+# Key combinations that mean nothing.
+out="${TMPDIR:-/tmp}/keyboard-guard-test"
+c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover -I "$src" \
+  "$here/guard_test.cpp" "$src/engine/guard.cpp" "$src/engine/engine.cpp" "$src/layouts.cpp" -o "$out"
+"$out"
+
 # The trainer. Its font comes from the Adafruit GFX library.
 # Pass a folder to save the frames it draws: keyboard/tests/run.sh /tmp/frames
 gfx="${GFX_LIBRARY:-$HOME/Documents/Arduino/libraries/Adafruit_GFX_Library}"
@@ -23,4 +29,11 @@ c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover 
 out="${TMPDIR:-/tmp}/keyboard-config-test"
 c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover -I "$src" \
   "$here/config_test.cpp" "$src/config/config.cpp" "$src/disk/fat.cpp" -o "$out"
+"$out"
+
+# Sleep, wake and apps.
+out="${TMPDIR:-/tmp}/keyboard-shell-test"
+c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover -I "$src" \
+  "$here/shell_test.cpp" "$src/shell/shell.cpp" "$src/config/config.cpp" "$src/trainer/trainer.cpp" \
+  "$src/engine/engine.cpp" "$src/layouts.cpp" -o "$out"
 "$out"

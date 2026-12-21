@@ -328,23 +328,77 @@ void sheet(uint8_t page, const kb::Layout &layout) {
       q += w + 3.5f;
     }
   }
-  for (uint8_t i = 0; i < SHEET_PAGES; i++) dot(126 + i * 14, 230, i == page ? 3 : 2, i == page ? WHITE : FAINT);
+}
+
+const Page CHART[] = {
+  {0, 26, 9, {20, 102, 184}, 30, 23, 11},   // letters
+  {26, 18, 9, {34, 154, 0}, 30, 23, 11},    // numbers, symbols
+  {44, 10, 9, {34, 154, 0}, 30, 23, 11},    // symbols
+};
+
+void pageDots(uint8_t page, uint8_t pages) {
+  for (uint8_t i = 0; i < pages; i++) dot(126 + i * 14, 230, i == page ? 3 : 2, i == page ? WHITE : FAINT);
+}
+
+void clear(uint16_t *frame) {
+  fb = frame;
+  memset(fb, 0, WIDTH * HEIGHT * sizeof(uint16_t));
+}
+
+void notice(const char *s) { text(s, TEXT_X, 110, fminf(13, 13 * 232 / textWidth(s, 13)), MODE); }
+
+void centred(const char *s, float baseline, float cap, Color c) {
+  cap = fminf(cap, cap * 236 / fmaxf(textWidth(s, cap), 1));
+  text(s, (WIDTH - textWidth(s, cap)) / 2, baseline, cap, c);
 }
 
 }  // namespace
 
-void draw(const View &v, const kb::Layout &layout, uint16_t *frame) {
-  fb = frame;
-  memset(fb, 0, WIDTH * HEIGHT * sizeof(uint16_t));
-  if (v.page >= 0) return sheet((uint8_t)v.page, layout);
-  const kb::Mode *mode = v.mode >= 0 ? &layout.modes[v.mode] : nullptr;
-  typedText(v);
-  if (v.notice[0]) {
-    text(v.notice, TEXT_X, 110, fminf(13, 13 * 232 / textWidth(v.notice, 13)), MODE);
-  } else {
-    letterInProgress(v, mode);
+void drawChart(uint8_t page, uint16_t *frame) {
+  clear(frame);
+  const uint8_t pages = sizeof(CHART) / sizeof(CHART[0]);
+  if (page >= pages) return;
+  const Page &p = CHART[page];
+  for (uint8_t i = 0; i < p.count; i++) {
+    const char ch = SHEET[p.first + i].ch;
+    const float x = p.x[i / p.rows], y = p.y + (i % p.rows) * p.step;
+    letter(ch, x + 7 - advance(ch, p.cap) / 2, y + p.cap / 2, p.cap, WHITE);
+    float q = x + 19;
+    for (const char *e = kb::encode(ch); e && *e; e++) {
+      const float w = *e == '-' ? 10 : 4;
+      if (*e == '-') dash(q + w / 2, y, 1.9f, COMMIT);
+      else dot(q + w / 2, y, 1.9f, COMMIT);
+      q += w + 4;
+    }
   }
+  pageDots(page, pages);
+}
+
+void drawMessage(const char *title, const char *detail, uint16_t *frame) {
+  clear(frame);
+  centred(title, 122, 24, WHITE);
+  centred(detail, 154, 13, MUTED);
+}
+
+void draw(const View &v, const kb::Layout &layout, uint16_t *frame, const char *title, const char *detail, const char *hint) {
+  clear(frame);
+  if (v.page >= 0) {
+    sheet((uint8_t)v.page, layout);
+    return pageDots((uint8_t)v.page, SHEET_PAGES);
+  }
+  const kb::Mode *mode = v.mode >= 0 ? &layout.modes[v.mode] : nullptr;
   pad(v, layout, mode);
+  if (title[0]) {
+    const bool two = detail[0] != 0;
+    centred(title, two ? 66 : 80, 24, WHITE);
+    centred(detail, 94, 14, MUTED);
+    if (v.notice[0]) centred(v.notice, 120, 11, MODE);
+    else centred(hint, 120, 11, FAINT);
+    return;
+  }
+  typedText(v);
+  if (v.notice[0]) notice(v.notice);
+  else letterInProgress(v, mode);
 }
 
 }  // namespace trainer

@@ -2,8 +2,8 @@
 
 #include <Adafruit_TinyUSB.h>
 #include <Arduino.h>
-#include <nrf_sdm.h>
-#include <nrf_soc.h>
+#include <InternalFileSystem.h>
+#include <flash/flash_nrf5x.h>
 
 #include "fat.h"
 
@@ -21,40 +21,20 @@ static const uint32_t SETTLE_MS = 700;
 static Adafruit_USBD_MSC usbDisk;
 static SemaphoreHandle_t lock;
 
-// One page is collected in memory, so a run of small writes erases it once. The
-// core has the same (flash_nrf5x), but it blinks LED_BUILTIN with every write,
-// and that is P0.13, the screen's power switch.
+// One page is collected in memory, so a run of small writes erases it once.
 static uint8_t page[PAGE] __attribute__((aligned(4)));
 static uint32_t pageAt = NO_PAGE;
 static volatile uint32_t lastWrite = 0;
 static volatile bool written = false;
 
-// With Bluetooth running these calls only start the work: wait until it shows.
-static bool waitFor(const void *flash, const uint8_t *want, uint32_t len) {
-  for (uint8_t i = 0; i < 200; i++) {
-    bool same = true;
-    for (uint32_t k = 0; k < len && same; k++) same = ((const volatile uint8_t *)flash)[k] == (want ? want[k] : 0xff);
-    if (same) return true;
-    delay(1);
-  }
-  return false;
-}
-
+// Through the core's flash helper, which knows how to share the flash with
+// Bluetooth. Its page buffer is shared with the core's file system, hence the lock.
 static void flush() {
   if (pageAt == NO_PAGE) return;
-  if (memcmp((const void *)pageAt, page, PAGE) != 0) {
-    for (uint8_t attempt = 0; attempt < 3; attempt++) {
-      sd_flash_page_erase(pageAt / PAGE);
-      if (!waitFor((const void *)pageAt, nullptr, PAGE)) continue;
-      const uint32_t half = PAGE / 2;
-      bool ok = true;
-      for (uint32_t at = 0; at < PAGE && ok; at += half) {
-        sd_flash_write((uint32_t *)(pageAt + at), (const uint32_t *)(page + at), half / 4);
-        ok = waitFor((const void *)(pageAt + at), page + at, half);
-      }
-      if (ok) break;
-    }
-  }
+  InternalFS._lockFS();
+  flash_nrf5x_write(pageAt, page, PAGE);
+  flash_nrf5x_flush();
+  InternalFS._unlockFS();
   pageAt = NO_PAGE;
 }
 

@@ -1,0 +1,107 @@
+// Types words into the sleeping shell and checks which app they start.
+#include <stdio.h>
+#include <string.h>
+
+#include <string>
+
+#include "config/default_config.h"
+#include "layouts.h"
+#include "shell/shell.h"
+#include "trainer/sheet.h"
+
+static int failed = 0;
+static config::Config c;
+
+static void check(const std::string &what, const std::string &got, const std::string &want) {
+  if (got == want) return;
+  failed++;
+  printf("FAIL %s: got \"%s\", want \"%s\"\n", what.c_str(), got.c_str(), want.c_str());
+}
+
+static void load(const char *text) {
+  strcpy(c.text(), text);
+  if (!c.parse((uint16_t)strlen(text))) check("config", c.error(), "");
+}
+
+// Keys the letters on the real layout; "|" is a long pause. Returns the key of the
+// entry that starts and what it started.
+static std::string type(const char *letters) {
+  static const char *const NAMES[] = {"asleep", "trainer", "keyboard", "morse", "message"};
+  const kb::Layout &layout = kb::dotDashDoubleLast1;
+  kb::State state;
+  kb::reset(state);
+  shell::Shell s;
+  std::string r;
+  for (const char *l = letters; *l; l++) {
+    if (*l == '|') { s.forget(); continue; }
+    std::string keys = *l == ' ' ? "4" : "";
+    for (const trainer::SheetRow &row : trainer::SHEET) if (row.ch == *l) keys = row.keys;
+    const bool digit = *l >= '0' && *l <= '9';
+    for (size_t i = 0; i < keys.size() * 2; i++) {
+      // Digits hold their first key around the others.
+      const size_t n = keys.size();
+      const size_t k = !digit ? i / 2 : i == 0 || i == 2 * n - 1 ? 0 : (i + 1) / 2;
+      const bool down = digit ? i == 0 || (i != 2 * n - 1 && i % 2 == 1) : i % 2 == 0;
+      kb::Output out;
+      kb::step(layout, state, (uint8_t)(keys[k] - '0'), down, out);
+      if (const config::Entry *e = s.typed(c, out)) {
+        s.start(c, *e);
+        shell::View v;
+        trainer::Trainer t(layout);
+        s.fill(v, t.view(), s.bluetooth() ? shell::Link::BtPairing : shell::Link::Usb);
+        return std::string(e->key) + " " + NAMES[(int)s.app()] + (s.typesToUsb() ? " usb" : "") + (v.detail[0] ? std::string(" ") + v.detail : "") +
+               (l[1] ? " early" : "");
+      }
+    }
+  }
+  return "nothing";
+}
+
+int main() {
+  load(config::DEFAULT_TEXT);
+  check("t", type("T"), "t trainer");
+  check("k", type("K"), "k keyboard usb Keyboard");
+  check("i", type("I"), "i keyboard pair with \"Morse iphone\"");
+  check("m", type("M"), "m morse");
+  check("other letter", type("E"), "nothing");
+  check("after a wrong letter", type("EM"), "m morse");
+  check("space first", type(" M"), "m morse");
+  check("first app", shell::firstApp(c)->key, "t");
+  check("nothing hidden", shell::hidden(c) ? "hidden" : "none", "none");
+
+  load("/layout-alex\nbase-layout: layout-1\nlayer -: morse\n\n/mac\nkeyboard\n\n/map\nmorse\n\n/2\nsing\n");
+  check("word", type("MAC"), "mac keyboard usb Keyboard");
+  check("another with the same start", type("MAP"), "map morse");
+  check("restart inside a word", type("MMAP"), "map morse");
+  check("pause", type("MA|P"), "nothing");
+  check("unfinished", type("MA"), "nothing");
+  check("space breaks it", type("MA P"), "nothing");
+  check("digit, unknown command", type("2"), "2 message sing");
+  check("a layout is not an app", type("LAYOUT-ALEX"), "nothing");
+  check("first app skips the layout", shell::firstApp(c)->key, "mac");
+
+  load("/t\ntrainer\n\n/tr\nmorse\n");
+  check("hidden", shell::hidden(c) ? shell::hidden(c)->key : "none", "tr");
+
+  shell::Shell s;
+  s.turnPage(-1);
+  shell::View v;
+  trainer::Trainer t(kb::dotDashDoubleLast1);
+  s.fill(v, t.view(), shell::Link::None);
+  check("chart wraps", std::to_string(v.page), "2");
+
+  load(config::DEFAULT_TEXT);
+  auto title = [&](shell::Link link) { s.fill(v, t.view(), link); return std::string(v.title) + "/" + v.detail; };
+  s.start(c, *c.find("t"));
+  check("trainer title", title(shell::Link::None), "Trainer/");
+  s.typing();
+  check("gone once typing", title(shell::Link::None), "/");
+  s.start(c, *c.find("i"));
+  check("connected", title(shell::Link::BtConnected), "iphone/Keyboard");
+  s.typing();
+  check("typing", title(shell::Link::BtConnected), "/");
+  check("lost connection", title(shell::Link::BtLooking), "iphone/connecting...");
+
+  printf("shell: %s\n", failed ? "FAILED" : "all passed");
+  return failed ? 1 : 0;
+}
