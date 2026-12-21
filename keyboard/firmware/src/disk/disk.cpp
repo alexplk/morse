@@ -120,4 +120,19 @@ int32_t readFile(const char *name, char *data, uint32_t size) {
   return len;
 }
 
+bool writeFile(const char *name, const char *data, uint32_t len) {
+  if (!lock) return false;
+  const bool connected = TinyUSBDevice.mounted();
+  if (connected) {
+    TinyUSBDevice.detach();
+    delay(500);  // for the computer to let go of the disk
+  }
+  xSemaphoreTake(lock, portMAX_DELAY);
+  const bool ok = fat::writeFile(readSector, writeSector, name, data, len);
+  flush();
+  xSemaphoreGive(lock);
+  if (connected) TinyUSBDevice.attach();
+  return ok;
+}
+
 }  // namespace disk

@@ -13,5 +13,8 @@ bool begin(const char *fileName, const char *text);
 bool changed();
 // fat::readFile on the disk.
 int32_t readFile(const char *name, char *data, uint32_t size);
+// fat::writeFile on the disk. A computer doesn't notice changes under it, so this
+// disconnects USB while it writes: takes about a second.
+bool writeFile(const char *name, const char *data, uint32_t len);
 
 }  // namespace disk

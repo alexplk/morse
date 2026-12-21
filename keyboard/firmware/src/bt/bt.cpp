@@ -31,19 +31,22 @@ static uint32_t hash(const char *s) {
   return h;
 }
 
-static void fileName(char *path, size_t size) { snprintf(path, size, "%s/%08lx", FOLDER, (unsigned long)hash(name)); }
+static void fileName(char *path, size_t size, const char *of) { snprintf(path, size, "%s/%08lx", FOLDER, (unsigned long)hash(of)); }
 
-static void loadPaired() {
+static bool readPaired(const char *of, ble_gap_addr_t &with) {
   char path[16];
-  fileName(path, sizeof(path));
+  fileName(path, sizeof(path), of);
+  InternalFS.begin();
+  if (!InternalFS.exists(path)) return false;
   File f(InternalFS);
-  paired = f.open(path, FILE_O_READ) && f.read(&pairedWith, sizeof(pairedWith)) == (int)sizeof(pairedWith);
+  const bool ok = f.open(path, FILE_O_READ) && f.read(&with, sizeof(with)) == (int)sizeof(with);
   if (f) f.close();
+  return ok;
 }
 
 static void savePaired() {
   char path[16];
-  fileName(path, sizeof(path));
+  fileName(path, sizeof(path), name);
   InternalFS.mkdir(FOLDER);
   InternalFS.remove(path);
   File f(InternalFS);
@@ -111,7 +114,7 @@ bool start(const char *newName) {
   letGo();
   strncpy(name, newName, sizeof(name) - 1);
   name[sizeof(name) - 1] = 0;
-  loadPaired();
+  paired = readPaired(name, pairedWith);
   wanted = true;
   return true;
 }
@@ -164,11 +167,22 @@ bool send(uint8_t modifier, uint8_t keycode) {
 void forget() {
   if (!started || !wanted) return;
   letGo();
-  if (paired) bond_remove_key(BLE_GAP_ROLE_PERIPH, &pairedWith);
-  char path[16];
-  fileName(path, sizeof(path));
-  InternalFS.remove(path);
+  forget(name);
   paired = false;
+}
+
+void forget(const char *of) {
+  ble_gap_addr_t with;
+  if (!readPaired(of, with)) return;
+  bond_remove_key(BLE_GAP_ROLE_PERIPH, &with);
+  char path[16];
+  fileName(path, sizeof(path), of);
+  InternalFS.remove(path);
+}
+
+bool isPaired(const char *of) {
+  ble_gap_addr_t with;
+  return readPaired(of, with);
 }
 
 }  // namespace bt

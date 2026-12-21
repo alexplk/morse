@@ -192,6 +192,42 @@ int main(int argc, char **argv) {
     save("17-notice", frame);
     trainer::drawMessage("No such app", "config", frame);
     save("18-message", frame);
+
+    pairs::View p{};
+    p.count = 4;
+    p.more[1] = true;
+    p.held = 1 << 4;
+    const char *const NAMES[] = {"iPhone", "MacBook", "Bear", "Koala"}, *const KEYS[] = {"i", "m", "b", "k"};
+    for (uint8_t i = 0; i < 4; i++) {
+      strcpy(p.rows[i].name, NAMES[i]);
+      strcpy(p.rows[i].key, KEYS[i]);
+      p.rows[i].paired = i < 2;
+      p.rows[i].selected = i == 1;
+    }
+    trainer::drawPairs(p, k.layout, frame);
+    save("19-pairs", frame);
+    p = pairs::View{};
+    strcpy(p.title, "Delete MacBook?");
+    strcpy(p.detail, "/m and its pairing");
+    p.asking = true;
+    trainer::drawPairs(p, k.layout, frame);
+    save("20-delete", frame);
+    p = pairs::View{};
+    strcpy(p.title, "No devices");
+    trainer::drawPairs(p, k.layout, frame);
+    save("21-none", frame);
+    char name[] = "22-battery0";
+    for (const battery::Reading r : {battery::Reading{4000, false}, battery::Reading{3600, false}, battery::Reading{4190, true}, battery::Reading{4900, true}}) {
+      trainer::drawBattery(r, frame);
+      save(name, frame);
+      name[10]++;
+    }
+    uint8_t last = 0;
+    for (uint16_t mv = 2800; mv < 4400; mv++) {
+      const uint8_t now = battery::percent(mv);
+      if (now < last || now > 100) { printf("FAIL battery percent at %u\n", mv); return 1; }
+      last = now;
+    }
   }
 
   printf("trainer: %s\n", failed ? "FAILED" : "all passed");

@@ -20,6 +20,6 @@ on this keyboard too. Format and limits: `../README.md`, Config disk.
 ## Open
 
 - What the commands do, macros, and the rest of the format.
-- Editing the file on the device. The firmware only reads the disk so far, and the
-  computer must not have it mounted while the firmware writes.
+- Editing the file on the device. The firmware can write it now (the `pair` app
+  does), with USB disconnected meanwhile, as the computer must not have it mounted.
 - Show the disk only on command (a config app), to avoid the eject warning?

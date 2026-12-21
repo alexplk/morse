@@ -27,3 +27,9 @@ morse
 /c
 config
 layout: layout-1
+
+/p
+pair
+
+/b
+battery

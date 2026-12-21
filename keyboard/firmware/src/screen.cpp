@@ -149,6 +149,8 @@ static void send() {
 static void draw(const shell::View &v) {
   switch (v.app) {
     case shell::App::Morse: return trainer::drawChart(v.page, frame);
+    case shell::App::Pair: return trainer::drawPairs(v.pairs, *layout, frame);
+    case shell::App::Battery: return trainer::drawBattery(v.battery, frame);
     case shell::App::Message: return trainer::drawMessage(v.title, v.detail, frame);
     default: return trainer::draw(v.trainer, *layout, frame, v.title, v.detail, v.hint);
   }

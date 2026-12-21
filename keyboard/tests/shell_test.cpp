@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <initializer_list>
 #include <string>
 
 #include "config/default_config.h"
@@ -26,7 +27,7 @@ static void load(const char *text) {
 // Keys the letters on the real layout; "|" is a long pause. Returns the key of the
 // entry that starts and what it started.
 static std::string type(const char *letters) {
-  static const char *const NAMES[] = {"asleep", "trainer", "keyboard", "morse", "message"};
+  static const char *const NAMES[] = {"asleep", "trainer", "keyboard", "morse", "pair", "battery", "message"};
   const kb::Layout &layout = kb::dotDashDoubleLast1;
   kb::State state;
   kb::reset(state);
@@ -63,6 +64,8 @@ int main() {
   check("k", type("K"), "k keyboard usb Keyboard");
   check("i", type("I"), "i keyboard pair with \"Morse iphone\"");
   check("m", type("M"), "m morse");
+  check("p", type("P"), "p pair");
+  check("b", type("B"), "b battery");
   check("other letter", type("E"), "nothing");
   check("after a wrong letter", type("EM"), "m morse");
   check("space first", type(" M"), "m morse");
@@ -101,6 +104,54 @@ int main() {
   s.typing();
   check("typing", title(shell::Link::BtConnected), "/");
   check("lost connection", title(shell::Link::BtLooking), "iphone/connecting...");
+
+  // The pair app: what it shows after pressing keys one at a time.
+  enum { EXIT, UP, OTHER, NEW, DOWN, DELETE };
+  load("/t\ntrainer\n\n/i\nkeyboard\nbt: iPhone\n\n/k\nkeyboard\n\n/m\nkeyboard\nbt: MacBook\n");
+  pairs::Pairs p;
+  pairs::Do last = pairs::Do::Nothing;
+  auto show = [&]() {
+    pairs::View w;
+    p.fill(w, c, [](const char *name) { return strcmp(name, "iPhone") == 0; });
+    std::string r = std::string(w.title) + (w.detail[0] ? std::string("/") + w.detail : "");
+    for (uint8_t i = 0; i < w.count; i++)
+      r += std::string(i ? " " : "") + (w.rows[i].selected ? ">" : "") + w.rows[i].name + (w.rows[i].paired ? "+" : "");
+    return r;
+  };
+  auto tap = [&](std::initializer_list<int> keys, uint32_t seed = 1) {
+    for (int k : keys) {
+      p.key(c, (uint8_t)k, true, (uint8_t)(1 << k), seed);
+      last = p.key(c, (uint8_t)k, false, 0, seed);
+    }
+    return show();
+  };
+  check("list", show(), ">iPhone+ MacBook");
+  check("down", tap({DOWN}), "iPhone+ >MacBook");
+  check("round", tap({DOWN}), ">iPhone+ MacBook");
+  check("up", tap({UP}), "iPhone+ >MacBook");
+  check("delete?", tap({DELETE}), "Delete MacBook?//m and its pairing");
+  check("twice is no", tap({DELETE}), "iPhone+ >MacBook");
+  check("nothing done", last == pairs::Do::Nothing ? "yes" : "no", "yes");
+  tap({DELETE, NEW});
+  check("deleted", last == pairs::Do::Delete ? p.entryKey() : "no", "m");
+  check("new?", tap({NEW}), "Add Bear?/wakes with b");
+  tap({NEW});
+  check("added", last == pairs::Do::Add ? std::string(p.entryKey()) + p.device() : "no", "bBear");
+  check("skips keys in use", tap({NEW}, 12), "Add Newt?/wakes with n");
+  check("exit is no", tap({EXIT}), "iPhone+ >MacBook");
+  tap({EXIT});
+  check("exit", last == pairs::Do::Exit ? "yes" : "no", "yes");
+  p.key(c, DELETE, true, 1 << DELETE, 1);
+  p.key(c, NEW, true, 1 << DELETE | 1 << NEW, 1);
+  p.key(c, DELETE, false, 1 << NEW, 1);
+  last = p.key(c, NEW, false, 0, 1);
+  check("a hand on the keys does nothing", last == pairs::Do::Nothing ? show() : "did", "iPhone+ >MacBook");
+  load("/t\ntrainer\n");
+  check("none", tap({DELETE}), "No devices");
+  std::string all;
+  for (char l = 'a'; l <= 'z'; l++) all += std::string("/") + l + "\nmorse\n";
+  load(all.c_str());
+  check("no letter left", tap({NEW}), "No free letter");
 
   printf("shell: %s\n", failed ? "FAILED" : "all passed");
   return failed ? 1 : 0;

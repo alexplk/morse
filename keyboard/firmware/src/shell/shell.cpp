@@ -36,6 +36,10 @@ void Shell::start(const config::Config &config, const config::Entry &entry) {
     }
   } else if (same(command, "morse")) {
     app_ = App::Morse;
+  } else if (same(command, "pair")) {
+    app_ = App::Pair;
+  } else if (same(command, "battery")) {
+    app_ = App::Battery;
   } else {
     app_ = App::Message;
     copy(name_, sizeof(name_), command);

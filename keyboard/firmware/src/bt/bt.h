@@ -25,5 +25,9 @@ State state();
 bool send(uint8_t modifier, uint8_t keycode);
 // Forgets the device paired under the current name and pairs again.
 void forget();
+// The same for any name, while Bluetooth is off.
+void forget(const char *name);
+// Whether a device is paired under this name.
+bool isPaired(const char *name);
 
 }  // namespace bt

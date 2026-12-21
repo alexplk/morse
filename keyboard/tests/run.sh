@@ -21,19 +21,19 @@ c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover 
 gfx="${GFX_LIBRARY:-$HOME/Documents/Arduino/libraries/Adafruit_GFX_Library}"
 out="${TMPDIR:-/tmp}/keyboard-trainer-test"
 c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover -I "$src" -isystem "$gfx" \
-  "$here/trainer_test.cpp" "$src/trainer/trainer.cpp" "$src/trainer/draw.cpp" \
+  "$here/trainer_test.cpp" "$src/trainer/trainer.cpp" "$src/trainer/draw.cpp" "$src/battery/percent.cpp" \
   "$src/engine/engine.cpp" "$src/layouts.cpp" -o "$out"
 "$out" "$@"
 
 # The config file and its disk.
 out="${TMPDIR:-/tmp}/keyboard-config-test"
 c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover -I "$src" \
-  "$here/config_test.cpp" "$src/config/config.cpp" "$src/disk/fat.cpp" -o "$out"
+  "$here/config_test.cpp" "$src/config/config.cpp" "$src/config/edit.cpp" "$src/disk/fat.cpp" -o "$out"
 "$out"
 
 # Sleep, wake and apps.
 out="${TMPDIR:-/tmp}/keyboard-shell-test"
 c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover -I "$src" \
-  "$here/shell_test.cpp" "$src/shell/shell.cpp" "$src/config/config.cpp" "$src/trainer/trainer.cpp" \
+  "$here/shell_test.cpp" "$src/shell/shell.cpp" "$src/shell/pairs.cpp" "$src/config/config.cpp" "$src/trainer/trainer.cpp" \
   "$src/engine/engine.cpp" "$src/layouts.cpp" -o "$out"
 "$out"

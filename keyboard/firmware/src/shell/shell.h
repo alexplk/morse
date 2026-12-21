@@ -4,9 +4,11 @@
 #pragma once
 #include <stdint.h>
 
+#include "../battery/battery.h"
 #include "../config/config.h"
 #include "../engine/engine.h"
 #include "../trainer/trainer.h"
+#include "pairs.h"
 
 namespace shell {
 
@@ -15,6 +17,8 @@ enum class App : uint8_t {
   Trainer,   // typing only shows on the screen
   Keyboard,  // the same over USB or Bluetooth
   Morse,     // chart of Morse code
+  Pair,      // Bluetooth devices: add and delete (pairs.h)
+  Battery,   // how full the battery is
   Message,   // a command that can't run: says why, then back to sleep
 };
 
@@ -28,6 +32,8 @@ struct View {
   App app;
   trainer::View trainer;
   uint8_t page;     // Morse: chart page
+  pairs::View pairs;  // Pair
+  battery::Reading battery;  // Battery
   char title[24];   // in place of the text: what has just started, or what is wrong
   char detail[48];
   char hint[32];

@@ -1,6 +1,7 @@
 #include "draw.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 #ifdef ARDUINO
@@ -352,6 +353,10 @@ void centred(const char *s, float baseline, float cap, Color c) {
   text(s, (WIDTH - textWidth(s, cap)) / 2, baseline, cap, c);
 }
 
+void centredAt(const char *s, float x, float baseline, float cap, Color c) {
+  text(s, x - textWidth(s, cap) / 2, baseline, cap, c);
+}
+
 }  // namespace
 
 void drawChart(uint8_t page, uint16_t *frame) {
@@ -378,6 +383,65 @@ void drawMessage(const char *title, const char *detail, uint16_t *frame) {
   clear(frame);
   centred(title, 122, 24, WHITE);
   centred(detail, 154, 13, MUTED);
+}
+
+void drawBattery(const battery::Reading &r, uint16_t *frame) {
+  const Color LOW_CHARGE{255, 107, 107};
+  clear(frame);
+  const bool known = battery::readable(r);
+  const uint8_t percent = known ? battery::percent(r.millivolts) : 0;
+  // The battery: an outline, its tip, and how full it is.
+  roundRect(85, 48, 104, 50, 11, MUTED);
+  roundRect(88, 51, 98, 44, 8, Color{0, 0, 0});
+  roundRect(191, 64, 6, 18, 3, MUTED);
+  if (known) roundRect(92, 55, fmaxf(10, 90 * percent / 100.0f), 36, 5, percent > 15 ? DOWN : LOW_CHARGE);
+  char s[32];
+  if (known) snprintf(s, sizeof(s), "%u%%", percent);
+  centred(known ? s : "USB power", 150, 30, WHITE);
+  if (known) snprintf(s, sizeof(s), "%u.%02u V%s", r.millivolts / 1000, r.millivolts % 1000 / 10, r.usb ? ", USB is in" : "");
+  centred(known ? s : "unplug to read the battery", 182, 14, MUTED);
+}
+
+void drawPairs(const pairs::View &v, const kb::Layout &layout, uint16_t *frame) {
+  clear(frame);
+  if (v.title[0]) {
+    centred(v.title, v.detail[0] ? 66 : 80, 24, WHITE);
+    centred(v.detail, 94, 14, MUTED);
+  }
+  for (uint8_t i = 0; i < v.count; i++) {
+    const pairs::View::Row &row = v.rows[i];
+    const float y = 13 + i * 28;
+    if (row.selected) roundRect(20, y, 240, 27, 8, PAIR);
+    text(row.key, 30, y + 19, 13, COMMIT);
+    text(row.name, 56, y + 19, 13, row.selected ? WHITE : MUTED);
+    const char *state = row.paired ? "paired" : "not paired";
+    text(state, 250 - textWidth(state, 10), y + 18, 10, row.paired ? DOWN : FAINT);
+  }
+  if (v.more[0]) chevron(140, 7, 4, 0, -1, 1, MUTED);
+  if (v.more[1]) chevron(140, 128, 4, 0, 1, 1, MUTED);
+
+  for (uint8_t k = 0; k < layout.keyCount; k++) {
+    const kb::Key &key = layout.keys[k];
+    const bool down = (v.held >> k) & 1;
+    const float x = 20 + (key.col - 1) * 82, y = 134 + (key.row - 1) * 48, cx = x + 38, cy = y + 22;
+    roundRect(x, y, 76, 44, 9, down ? DOWN : KEY);
+    const Color c = down ? ON_DOWN : MODE;
+    if (v.asking) {
+      if (k == 3) centredAt("yes", cx, cy + 7, 14, c);
+      if (k == 5) centredAt("no", cx, cy + 7, 14, c);
+      continue;
+    }
+    switch (k) {
+      case 0: cross(cx, cy, 7, 1.8f, c); break;
+      case 1: commitGlyph(true, cx, cy, 3.4f, c); break;
+      case 3: centredAt("new", cx, cy + 6, 13, c); break;
+      case 4: commitGlyph(false, cx, cy, 3.4f, c); break;
+      case 5:
+        if (v.count) centredAt("delete", cx, cy + 6, 13, c);
+        break;
+      default: break;
+    }
+  }
 }
 
 void draw(const View &v, const kb::Layout &layout, uint16_t *frame, const char *title, const char *detail, const char *hint) {

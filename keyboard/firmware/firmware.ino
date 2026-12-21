@@ -18,15 +18,18 @@
 #include <SPI.h>
 #include <bluefruit.h>
 
+#include "src/battery/battery.h"
 #include "src/bt/bt.h"
 #include "src/config/config.h"
 #include "src/config/default_config.h"
+#include "src/config/edit.h"
 #include "src/disk/disk.h"
 #include "src/disk/fat.h"
 #include "src/engine/engine.h"
 #include "src/engine/guard.h"
 #include "src/layouts.h"
 #include "src/screen.h"
+#include "src/shell/pairs.h"
 #include "src/shell/shell.h"
 #include "src/trainer/trainer.h"
 
@@ -45,6 +48,7 @@ static const uint32_t DEBOUNCE_MS = 5;
 static const char *const KEY_NAMES[] = {"R1C1", "R1C2", "R1C3", "R2C1", "R2C2", "R2C3"};
 
 static shell::Shell apps;
+static pairs::Pairs pairList;  // the pair app
 
 // --- Keyboard ------------------------------------------------------------
 
@@ -196,9 +200,15 @@ static shell::Link currentLink() {
   }
 }
 
+static battery::Reading batteryNow;
+static uint32_t batteryAt = 0;
+static const uint32_t BATTERY_MS = 2000;
+
 static void refresh() {
   static shell::View view;
   apps.fill(view, coach.view(), currentLink());
+  if (view.app == shell::App::Pair) pairList.fill(view.pairs, currentConfig(), bt::isPaired);
+  if (view.app == shell::App::Battery) view.battery = batteryNow;
   screen::show(view);
 }
 
@@ -291,9 +301,17 @@ static void goToSleep() {
   refresh();
 }
 
+static void readBattery() {
+  batteryNow = battery::read();
+  batteryAt = millis();
+  Serial.printf("battery: VDDH %u mV, USB %s\n", batteryNow.millivolts, batteryNow.usb ? "in" : "out");
+}
+
 static void startApp(const config::Entry &entry) {
   Serial.printf("start /%s: %s\n", entry.key, entry.command);
   apps.start(currentConfig(), entry);
+  pairList.open();
+  if (apps.app() == shell::App::Battery) readBattery();
   if (apps.bluetooth() && !bt::start(apps.bluetooth())) Serial.println("Bluetooth can't start");
   refresh();
 }
@@ -335,6 +353,33 @@ void setup() {
   startApp(*shell::firstApp(currentConfig()));
 }
 
+// Adds or deletes the device picked in the pair app, in config.md too.
+static void changePairs(bool add) {
+  char key[24], device[24];
+  strcpy(key, pairList.entryKey());
+  strcpy(device, pairList.device());
+  Serial.printf("%s /%s, bt: %s\n", add ? "add" : "delete", key, device);
+
+  // From the file itself, in the spare config's space: loadConfig() reads it again.
+  char *text = configs[configInUse ^ 1].text();
+  int32_t len = disk::readFile(config::FILE_NAME, text, config::MAX_TEXT);
+  if (len >= 0) {
+    len = add ? config::addKeyboard(text, (uint16_t)len, config::MAX_TEXT, key, device)
+              : config::removeEntry(text, (uint16_t)len, key);
+  }
+  if (len < 0 || !disk::writeFile(config::FILE_NAME, text, (uint32_t)len)) {
+    pairList.fail("Can't save");
+    return refresh();
+  }
+  // A new device starts unpaired. Entries with the same name share a pairing.
+  if (add || pairs::named(currentConfig(), device) < 2) bt::forget(device);
+  loadConfig();
+  const config::Entry *e = currentConfig().find(key);
+  if (add && e) return startApp(*e);  // waits to be paired
+  if (add || e) pairList.fail("Check config.md");  // a mistake elsewhere in it
+  refresh();
+}
+
 static void readKey(uint8_t i, bool down) {
   const uint32_t now = millis();
   lastEventAt = now;
@@ -351,6 +396,17 @@ static void readKey(uint8_t i, bool down) {
     if (!down) return;
     if (i == KEY_EXIT) return goToSleep();  // later: back to the app it was opened from
     if (i == KEY_UP || i == KEY_DOWN) apps.turnPage(i == KEY_UP ? -1 : 1);
+    return refresh();
+  }
+
+  if (apps.app() == shell::App::Battery) {
+    if (!down && i == KEY_EXIT && !keyGuard.held) goToSleep();
+    return;
+  }
+  if (apps.app() == shell::App::Pair) {
+    const pairs::Do what = pairList.key(currentConfig(), i, down, (uint8_t)keyGuard.held, now);
+    if (what == pairs::Do::Exit) return goToSleep();
+    if (what != pairs::Do::Nothing) return changePairs(what == pairs::Do::Add);
     return refresh();
   }
 
@@ -400,7 +456,14 @@ void loop() {
     refresh();
   }
 
-  if (disk::changed()) loadConfig();
+  if (disk::changed()) {
+    loadConfig();
+    readBattery();  // for the log
+  }
+  if (apps.app() == shell::App::Battery && now - batteryAt >= BATTERY_MS && (int32_t)(now - batteryAt) > 0) {
+    readBattery();
+    refresh();
+  }
   if (noticeAt && now - noticeAt >= NOTICE_MS && (int32_t)(now - noticeAt) > 0) {
     noticeAt = 0;
     coach.notice("");

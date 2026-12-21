@@ -18,6 +18,12 @@ static const char DEFAULT_TEXT[] =
     "layout: layout-1\n"
     "\n"
     "/m\n"
-    "morse\n";
+    "morse\n"
+    "\n"
+    "/p\n"
+    "pair\n"
+    "\n"
+    "/b\n"
+    "battery\n";
 
 }  // namespace config

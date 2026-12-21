@@ -167,6 +167,8 @@ being keyed.
 | `trainer` | For practising: typing only shows on the screen, nothing is sent |
 | `keyboard` | USB keyboard; with `bt: name`, a Bluetooth one |
 | `morse` | Morse code chart: up and down turn its three pages, exit (R1C1) goes back to sleep |
+| `pair` | The Bluetooth devices in `config.md`: add and delete |
+| `battery` | How full the battery is; exit (R1C1) goes back to sleep |
 
 Plugged in or reset, it starts the first app in the file. If the file has none, or
 a mistake at startup, the built-in config is used so something can always wake it.
@@ -200,7 +202,22 @@ bt: iphone
   device only ever sees its own. Only the one whose app is running is on the air.
 - To pair again: forget the keyboard on the other device, then hold `·–` (R1C1)
   for 3 seconds while the screen says "connecting...".
+- **`pair` app:** up and down browse, `·` adds a device, `–` deletes the selected
+  one, `·–` exits. Both ask first: `·` is yes, `–` is no. A new device gets a
+  made-up name whose first letter is free as its key (`/b`, `bt: Bear`), and
+  starts waiting to be paired. Deleting removes its entry from `config.md` and its
+  pairing. Keys act when they come up, alone. Code: `src/shell/pairs.*`.
+- The board changes `config.md` itself for this (`src/config/edit.*`, the rest of
+  the file stays as typed), and leaves USB for about a second while it does: macOS
+  may say the disk wasn't ejected. Save open edits first.
 - Pairings are kept in the chip, not on the config disk. Code: `src/bt`.
+
+### Battery
+
+The chip runs straight off the battery's supply (its VDDH pin) and measures that
+voltage itself, so it needs no pin. The percentage comes from a usual lithium
+battery curve, so take it as rough. With USB in it is the charger's voltage: too
+high while charging, and it shows a number with no battery connected at all. Code: `src/battery`.
 
 ## The typing screen
 

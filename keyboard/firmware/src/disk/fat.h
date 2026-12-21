@@ -1,5 +1,5 @@
 // Just enough FAT12 for the config disk: format it, and read a file from its top
-// folder. The computer does all the writing. Works on 512-byte sectors through two
+// folder, or replace its contents. Works on 512-byte sectors through two
 // functions, so it is tested on the host.
 
 #pragma once
@@ -24,5 +24,9 @@ static const int32_t NOT_FOUND = -1;
 static const int32_t TOO_LONG = -2;
 static const int32_t BAD_DISK = -3;
 int32_t readFile(ReadSector read, const char *name, char *data, uint32_t size);
+// Replaces the contents of a file that exists. The old ones stay until the new ones
+// are on the disk. The computer must not have the disk mounted. False if there is no
+// such file or no room.
+bool writeFile(ReadSector read, WriteSector write, const char *name, const char *data, uint32_t len);
 
 }  // namespace fat

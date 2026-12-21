@@ -65,7 +65,7 @@ uint8_t *addEntry(uint8_t *e, const char *name, const char *name11, uint8_t attr
 }
 
 struct Disk {
-  uint32_t fat, root, rootSectors, data, clusterSectors, clusters;
+  uint32_t fat, fats, fatSectors, root, rootSectors, data, clusterSectors, clusters;
 };
 
 bool open(ReadSector read, Disk &d) {
@@ -75,6 +75,8 @@ bool open(ReadSector read, Disk &d) {
   const uint32_t total = get16(buf + 19);
   d.clusterSectors = buf[13];
   d.fat = reserved;
+  d.fats = buf[16];
+  d.fatSectors = fatSectors;
   d.root = reserved + buf[16] * fatSectors;
   d.rootSectors = (get16(buf + 17) * 32u + SECTOR - 1) / SECTOR;
   d.data = d.root + d.rootSectors;
@@ -94,8 +96,31 @@ uint16_t nextCluster(ReadSector read, const Disk &d, uint16_t cluster) {
   return cluster & 1 ? v >> 4 : v & 0xfff;
 }
 
-// Finds a file in the top folder by its long or short name.
-bool find(ReadSector read, const Disk &d, const char *name, uint16_t &cluster, uint32_t &size) {
+void setNext(ReadSector read, WriteSector write, const Disk &d, uint16_t cluster, uint16_t next) {
+  const uint16_t bits = cluster & 1 ? next << 4 : next, mask = cluster & 1 ? 0xfff0 : 0x0fff;
+  for (uint32_t copy = 0; copy < d.fats; copy++) {
+    for (uint8_t i = 0; i < 2; i++) {
+      const uint32_t at = cluster + cluster / 2 + i, sector = d.fat + copy * d.fatSectors + at / SECTOR;
+      const uint8_t m = (uint8_t)(mask >> (8 * i));
+      read(sector, buf);
+      buf[at % SECTOR] = (uint8_t)((buf[at % SECTOR] & ~m) | ((bits >> (8 * i)) & m));
+      write(sector, buf);
+    }
+  }
+}
+
+// Gives back a file's clusters.
+void release(ReadSector read, WriteSector write, const Disk &d, uint16_t cluster) {
+  for (uint32_t n = 0; n < d.clusters && cluster >= 2 && cluster < d.clusters + 2; n++) {
+    const uint16_t next = nextCluster(read, d, cluster);
+    setNext(read, write, d, cluster, 0);
+    cluster = next;
+  }
+}
+
+// Finds a file in the top folder by its long or short name. entryAt: where its entry
+// is, in bytes from the start of the folder.
+bool find(ReadSector read, const Disk &d, const char *name, uint16_t &cluster, uint32_t &size, uint32_t &entryAt) {
   char longName[14 * 13 + 1] = "";
   bool haveLong = false;
   for (uint32_t s = 0; s < d.rootSectors; s++) {
@@ -129,6 +154,7 @@ bool find(ReadSector read, const Disk &d, const char *name, uint16_t &cluster, u
       if (!(e[11] & (LABEL | FOLDER)) && (sameName(shortName, name) || (haveLong && sameName(longName, name)))) {
         cluster = get16(e + 26);
         size = get32(e + 28);
+        entryAt = s * SECTOR + (uint32_t)(e - buf);
         return true;
       }
       haveLong = false;
@@ -207,8 +233,8 @@ int32_t readFile(ReadSector read, const char *name, char *data, uint32_t size) {
   Disk d;
   if (!open(read, d)) return BAD_DISK;
   uint16_t cluster = 0;
-  uint32_t len = 0;
-  if (!find(read, d, name, cluster, len)) return NOT_FOUND;
+  uint32_t len = 0, entryAt = 0;
+  if (!find(read, d, name, cluster, len, entryAt)) return NOT_FOUND;
   if (len > size) return TOO_LONG;
   for (uint32_t done = 0; done < len;) {
     if (cluster < 2 || cluster >= d.clusters + 2) return BAD_DISK;
@@ -221,6 +247,40 @@ int32_t readFile(ReadSector read, const char *name, char *data, uint32_t size) {
     if (done < len) cluster = nextCluster(read, d, cluster);
   }
   return (int32_t)len;
+}
+
+bool writeFile(ReadSector read, WriteSector write, const char *name, const char *data, uint32_t len) {
+  Disk d;
+  uint16_t old = 0;
+  uint32_t oldLen = 0, entryAt = 0;
+  if (!open(read, d) || !find(read, d, name, old, oldLen, entryAt)) return false;
+
+  const uint32_t clusterSize = d.clusterSectors * SECTOR;
+  uint16_t first = 0, last = 0, cluster = 2;
+  for (uint32_t done = 0; done < len; done += clusterSize) {
+    while (cluster < d.clusters + 2 && nextCluster(read, d, cluster) != 0) cluster++;
+    if (cluster >= d.clusters + 2) {
+      release(read, write, d, first);
+      return false;
+    }
+    for (uint32_t s = 0; s < d.clusterSectors; s++) {
+      const uint32_t at = done + s * SECTOR;
+      memset(buf, 0, SECTOR);
+      if (at < len) memcpy(buf, data + at, len - at < SECTOR ? len - at : SECTOR);
+      write(d.data + (cluster - 2) * d.clusterSectors + s, buf);
+    }
+    setNext(read, write, d, cluster, 0xfff);
+    if (last) setNext(read, write, d, last, cluster);
+    else first = cluster;
+    last = cluster;
+  }
+
+  read(d.root + entryAt / SECTOR, buf);
+  put16(buf + entryAt % SECTOR + 26, first);
+  put32(buf + entryAt % SECTOR + 28, len);
+  write(d.root + entryAt / SECTOR, buf);
+  release(read, write, d, old);
+  return true;
 }
 
 }  // namespace fat
