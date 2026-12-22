@@ -385,6 +385,31 @@ void drawMessage(const char *title, const char *detail, uint16_t *frame) {
   centred(detail, 154, 13, MUTED);
 }
 
+static const float ROW_CAP = 10;
+float charWidth(char c) { return advance(c, ROW_CAP); }
+
+void drawText(const reader::View &v, uint16_t *frame) {
+  clear(frame);
+  if (!v.total) centred("Empty", 122, 24, WHITE);
+  for (uint8_t i = 0; i < reader::ROWS; i++) {
+    const char *row = v.rows[i];
+    while (*row == ' ') row++;
+    text(v.rows[i], 20, 21 + i * 17, ROW_CAP, *row == '/' ? COMMIT : WHITE);
+  }
+  if (v.total > reader::ROWS) {  // how far down
+    const float h = 170.0f * reader::ROWS / v.total, y = 30 + 170.0f * v.first / v.total;
+    stroke(270, 30, 270, 200, 1, KEY);
+    stroke(270, y, 270, y + h, 1.5f, MUTED);
+  }
+  // The keys, small, in one line.
+  const float y = 226;
+  morse(".-", 62, y, 2, MUTED);
+  cross(80, y, 4, 1.1f, MUTED);
+  if (v.total <= reader::ROWS) return;
+  commitGlyph(true, 140, y, 1.9f, v.first ? COMMIT : KEY);
+  commitGlyph(false, 164, y, 1.9f, v.first + reader::ROWS < v.total ? COMMIT : KEY);
+}
+
 void drawBattery(const battery::Reading &r, uint16_t *frame) {
   const Color LOW_CHARGE{255, 107, 107};
   clear(frame);

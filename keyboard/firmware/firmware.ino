@@ -30,7 +30,9 @@
 #include "src/layouts.h"
 #include "src/screen.h"
 #include "src/shell/pairs.h"
+#include "src/shell/reader.h"
 #include "src/shell/shell.h"
+#include "src/trainer/draw.h"
 #include "src/trainer/trainer.h"
 
 // The layout to type with: one of the layouts in src/layouts.cpp.
@@ -49,6 +51,7 @@ static const char *const KEY_NAMES[] = {"R1C1", "R1C2", "R1C3", "R2C1", "R2C2", 
 
 static shell::Shell apps;
 static pairs::Pairs pairList;  // the pair app
+static reader::Reader configText;  // the config app
 
 // --- Keyboard ------------------------------------------------------------
 
@@ -209,6 +212,7 @@ static void refresh() {
   apps.fill(view, coach.view(), currentLink());
   if (view.app == shell::App::Pair) pairList.fill(view.pairs, currentConfig(), bt::isPaired);
   if (view.app == shell::App::Battery) view.battery = batteryNow;
+  if (view.app == shell::App::Config) configText.fill(view.config, trainer::charWidth, trainer::ROW_WIDTH);
   screen::show(view);
 }
 
@@ -267,7 +271,7 @@ static void loadConfig() {
 // Asleep the chip keeps its memory and stops until a key goes down. (Its deepest
 // sleep saves about a microamp more, but restarts it, losing the first letters.)
 
-static const uint8_t KEY_EXIT = 0, KEY_UP = 1, KEY_DOWN = 4;  // in the Morse chart
+static const uint8_t KEY_EXIT = 0, KEY_UP = 1, KEY_DOWN = 4;  // in the apps that show things
 static const uint8_t SLEEP_KEYS = 5;  // this many down at once, any of them
 static const uint32_t PAIR_AGAIN_MS = 3000;
 static const uint32_t WORD_MS = 3000;  // a pause this long starts the word over
@@ -307,11 +311,21 @@ static void readBattery() {
   Serial.printf("battery: VDDH %u mV, USB %s\n", batteryNow.millivolts, batteryNow.usb ? "in" : "out");
 }
 
+// The file itself, mistakes and all, not what was understood of it.
+static void readConfigText() {
+  const int32_t len = disk::readFile(config::FILE_NAME, configText.text(), config::MAX_TEXT);
+  configText.setLength(len > 0 ? (uint16_t)len : 0);
+}
+
 static void startApp(const config::Entry &entry) {
   Serial.printf("start /%s: %s\n", entry.key, entry.command);
   apps.start(currentConfig(), entry);
   pairList.open();
   if (apps.app() == shell::App::Battery) readBattery();
+  if (apps.app() == shell::App::Config) {
+    readConfigText();
+    configText.top();
+  }
   if (apps.bluetooth() && !bt::start(apps.bluetooth())) Serial.println("Bluetooth can't start");
   refresh();
 }
@@ -399,6 +413,12 @@ static void readKey(uint8_t i, bool down) {
     return refresh();
   }
 
+  if (apps.app() == shell::App::Config) {
+    if (!down) return;
+    if (i == KEY_EXIT) return goToSleep();
+    if (i == KEY_UP || i == KEY_DOWN) configText.scroll(i == KEY_UP ? -1 : 1);
+    return refresh();
+  }
   if (apps.app() == shell::App::Battery) {
     if (!down && i == KEY_EXIT && !keyGuard.held) goToSleep();
     return;
@@ -459,6 +479,10 @@ void loop() {
   if (disk::changed()) {
     loadConfig();
     readBattery();  // for the log
+    if (apps.app() == shell::App::Config) {
+      readConfigText();
+      refresh();
+    }
   }
   if (apps.app() == shell::App::Battery && now - batteryAt >= BATTERY_MS && (int32_t)(now - batteryAt) > 0) {
     readBattery();

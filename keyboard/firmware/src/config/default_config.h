@@ -24,6 +24,9 @@ static const char DEFAULT_TEXT[] =
     "pair\n"
     "\n"
     "/b\n"
-    "battery\n";
+    "battery\n"
+    "\n"
+    "/c\n"
+    "config\n";
 
 }  // namespace config

@@ -222,6 +222,18 @@ int main(int argc, char **argv) {
       save(name, frame);
       name[10]++;
     }
+    static reader::Reader r;
+    FILE *f = argc > 2 ? fopen(argv[2], "rb") : nullptr;  // a config file to show
+    const size_t n = f ? fread(r.text(), 1, config::MAX_TEXT, f) : 0;
+    if (f) fclose(f);
+    r.setLength((uint16_t)n);
+    char shot2[] = "23-config0";
+    for (int i = 0; i < 3; i++, r.scroll(1), shot2[9]++) {
+      reader::View w;
+      r.fill(w, trainer::charWidth, trainer::ROW_WIDTH);
+      trainer::drawText(w, frame);
+      save(shot2, frame);
+    }
     uint8_t last = 0;
     for (uint16_t mv = 2800; mv < 4400; mv++) {
       const uint8_t now = battery::percent(mv);

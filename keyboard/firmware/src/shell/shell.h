@@ -9,6 +9,7 @@
 #include "../engine/engine.h"
 #include "../trainer/trainer.h"
 #include "pairs.h"
+#include "reader.h"
 
 namespace shell {
 
@@ -19,6 +20,7 @@ enum class App : uint8_t {
   Morse,     // chart of Morse code
   Pair,      // Bluetooth devices: add and delete (pairs.h)
   Battery,   // how full the battery is
+  Config,    // the config file, to read
   Message,   // a command that can't run: says why, then back to sleep
 };
 
@@ -34,6 +36,7 @@ struct View {
   uint8_t page;     // Morse: chart page
   pairs::View pairs;  // Pair
   battery::Reading battery;  // Battery
+  reader::View config;  // Config
   char title[24];   // in place of the text: what has just started, or what is wrong
   char detail[48];
   char hint[32];

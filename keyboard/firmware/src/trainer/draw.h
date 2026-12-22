@@ -6,6 +6,7 @@
 
 #include "../battery/battery.h"
 #include "../shell/pairs.h"
+#include "../shell/reader.h"
 #include "trainer.h"
 
 namespace trainer {
@@ -23,6 +24,10 @@ void drawChart(uint8_t page, uint16_t *frame);
 // Only a title and a line under it.
 void drawMessage(const char *title, const char *detail, uint16_t *frame);
 void drawBattery(const battery::Reading &reading, uint16_t *frame);
+// The config app. Its text is wrapped to ROW_WIDTH by charWidth().
+static const float ROW_WIDTH = 236;
+float charWidth(char c);
+void drawText(const reader::View &view, uint16_t *frame);
 // The pair app: the devices or a question, and what the keys do.
 void drawPairs(const pairs::View &view, const kb::Layout &layout, uint16_t *frame);
 

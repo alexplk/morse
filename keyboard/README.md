@@ -168,6 +168,7 @@ being keyed.
 | `keyboard` | USB keyboard; with `bt: name`, a Bluetooth one |
 | `morse` | Morse code chart: up and down turn its three pages, exit (R1C1) goes back to sleep |
 | `pair` | The Bluetooth devices in `config.md`: add and delete |
+| `config` | Shows `config.md` as it is: up and down scroll, exit (R1C1) goes back to sleep |
 | `battery` | How full the battery is; exit (R1C1) goes back to sleep |
 
 Plugged in or reset, it starts the first app in the file. If the file has none, or

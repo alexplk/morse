@@ -27,7 +27,7 @@ static void load(const char *text) {
 // Keys the letters on the real layout; "|" is a long pause. Returns the key of the
 // entry that starts and what it started.
 static std::string type(const char *letters) {
-  static const char *const NAMES[] = {"asleep", "trainer", "keyboard", "morse", "pair", "battery", "message"};
+  static const char *const NAMES[] = {"asleep", "trainer", "keyboard", "morse", "pair", "battery", "config", "message"};
   const kb::Layout &layout = kb::dotDashDoubleLast1;
   kb::State state;
   kb::reset(state);
@@ -66,6 +66,7 @@ int main() {
   check("m", type("M"), "m morse");
   check("p", type("P"), "p pair");
   check("b", type("B"), "b battery");
+  check("c", type("C"), "c config");
   check("other letter", type("E"), "nothing");
   check("after a wrong letter", type("EM"), "m morse");
   check("space first", type(" M"), "m morse");
@@ -152,6 +153,31 @@ int main() {
   for (char l = 'a'; l <= 'z'; l++) all += std::string("/") + l + "\nmorse\n";
   load(all.c_str());
   check("no letter left", tap({NEW}), "No free letter");
+
+  // The config app, with every character 1 wide and rows of 10.
+  static reader::Reader r;
+  auto rows = [&](const std::string &from) {
+    memcpy(r.text(), from.data(), from.size());
+    r.setLength((uint16_t)from.size());
+    reader::View w;
+    r.fill(w, [](char) { return 1.0f; }, 10);
+    std::string s = std::to_string(w.first) + "/" + std::to_string(w.total) + ":";
+    for (uint8_t i = 0; i < reader::ROWS && w.first + i < w.total; i++) s += std::string(w.rows[i]) + "|";
+    return s;
+  };
+  check("as typed", rows("/a\r\nb: 1\n\n/c\n\n\n"), "0/4:/a|b: 1||/c|");
+  check("wrapped", rows("name: a long value\nabcdefghijklmno"), "0/4:name: a |long value|abcdefghij|klmno|");
+  check("empty text", rows("\n\n"), "0/0:");
+  std::string lines, bottom = "8/20:";
+  for (int i = 0; i < 20; i++) lines += std::to_string(i) + "\n";
+  for (int i = 8; i < 20; i++) bottom += std::to_string(i) + "|";
+  r.scroll(1);
+  check("scrolled", rows(lines).substr(0, 5), "6/20:");
+  r.scroll(1);
+  check("stops at the end", rows(lines), bottom);
+  r.scroll(-1);
+  r.scroll(-1);
+  check("stops at the top", rows(lines).substr(0, 5), "0/20:");
 
   printf("shell: %s\n", failed ? "FAILED" : "all passed");
   return failed ? 1 : 0;

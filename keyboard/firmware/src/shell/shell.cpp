@@ -40,6 +40,8 @@ void Shell::start(const config::Config &config, const config::Entry &entry) {
     app_ = App::Pair;
   } else if (same(command, "battery")) {
     app_ = App::Battery;
+  } else if (same(command, "config")) {
+    app_ = App::Config;
   } else {
     app_ = App::Message;
     copy(name_, sizeof(name_), command);

@@ -67,7 +67,7 @@ static int useImage(const char *path, const char *add) {
 int main(int argc, char **argv) {
   if (argc > 1) return useImage(argv[1], argc > 2 ? argv[2] : nullptr);
 
-  const std::string example = "t=trainer() k=keyboard() i=keyboard(bt=iphone,layout=layout-1) m=morse() p=pair() b=battery()";
+  const std::string example = "t=trainer() k=keyboard() i=keyboard(bt=iphone,layout=layout-1) m=morse() p=pair() b=battery() c=config()";
   check("example", parse(config::DEFAULT_TEXT), example);
   check("find", c.param(*c.find("I"), "BT"), "iphone");
   check("no such key", c.find("x") ? "found" : "none", "none");
