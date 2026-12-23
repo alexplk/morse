@@ -27,7 +27,7 @@ static void load(const char *text) {
 // Keys the letters on the real layout; "|" is a long pause. Returns the key of the
 // entry that starts and what it started.
 static std::string type(const char *letters) {
-  static const char *const NAMES[] = {"asleep", "trainer", "keyboard", "morse", "pair", "battery", "config", "message"};
+  static const char *const NAMES[] = {"asleep", "trainer", "keyboard", "morse", "pair", "battery", "config", "midi", "message"};
   const kb::Layout &layout = kb::dotDashDoubleLast1;
   kb::State state;
   kb::reset(state);
@@ -178,6 +178,55 @@ int main() {
   r.scroll(-1);
   r.scroll(-1);
   check("stops at the top", rows(lines).substr(0, 5), "0/20:");
+
+  // Media keys and MIDI.
+  load("/e\nkeyboard\nlayout: media\nbt: iPhone\n\n/d\nmidi\nbt: MacBook\nch: 10\n\n/u\nmidi\nch: 1\nR1C1: c4 e4 g4\nR2C1: 36\nvelocity: 90\n"
+       "\n/x\nmidi\nR1C1: h4\n\n/y\nmidi\nch: 17\n");
+  shell::Shell m;
+  shell::View mv;
+  auto keys = [&]() {
+    std::string r = std::string(mv.title) + "/" + mv.detail + ":";
+    for (int k = 0; k < 6; k++) r += std::string(k ? "," : "") + mv.keys[k];
+    return r;
+  };
+  m.start(c, *c.find("e"));
+  m.fill(mv, t.view(), shell::Link::BtConnected);
+  check("media", keys(), "iPhone/Media:play,louder,mute,previous,quieter,next");
+  check("media over bluetooth", m.media() && m.bluetooth() ? "yes" : "no", "yes");
+  m.start(c, *c.find("d"));
+  m.fill(mv, t.view(), shell::Link::BtNotListening);
+  check("drums", keys(), "MacBook/connected, not listening:crash,open hat,ride,kick,snare,hat");
+  m.start(c, *c.find("u"));
+  m.fill(mv, t.view(), shell::Link::Usb);
+  check("a chord among drums", keys(), "USB-C/drums, ch 1:C,open hat,ride,kick,snare,hat");
+  check("usb", m.typesToUsb() && !m.bluetooth() && m.app() == shell::App::Midi ? "yes" : "no", "yes");
+  check("velocity", std::to_string(m.pad().velocity) + " " + std::to_string(m.pad().notes[0][2]), "90 67");
+  m.start(c, *c.find("x"));
+  m.fill(mv, t.view(), shell::Link::Usb);
+  check("not a note", std::string(mv.title) + ": " + mv.detail, "Mistake in config: R1C1: not a note");
+  m.start(c, *c.find("y"));
+  m.fill(mv, t.view(), shell::Link::Usb);
+  check("bad channel", mv.detail, "ch: a channel is 1 to 16");
+  load("/dc\nmidi\nplay: chords\n\n/db\nmidi\nplay: bass\nkey: eb\nch: 2\n\n/dm\nmidi\nplay: chords\nkey: a\nscale: minor\nR1C3: a4\n\n"
+       "/dx\nmidi\nplay: chords\nkey: h\n");
+  m.start(c, *c.find("dc"));
+  m.fill(mv, t.view(), shell::Link::Usb);
+  check("chords", keys(), "USB-C/c major chords, ch 1:F,G,Am,C,Dm,Em");
+  check("chord notes", std::to_string(m.pad().notes[2][0]) + " " + std::to_string(m.pad().notes[2][2]), "69 76");
+  m.start(c, *c.find("db"));
+  m.fill(mv, t.view(), shell::Link::Usb);
+  check("bass", keys(), "USB-C/eb major bass, ch 2:Ab,Bb,C,Eb,F,G");
+  check("bass notes", std::to_string(m.pad().notes[3][0]) + " " + std::to_string(m.pad().notes[2][0]), "39 48");
+  m.start(c, *c.find("dm"));
+  m.fill(mv, t.view(), shell::Link::Usb);
+  check("minor, one key set", keys(), "USB-C/a minor chords, ch 1:Dm,Em,a4,Am,Bdim,C");
+  m.start(c, *c.find("dx"));
+  m.fill(mv, t.view(), shell::Link::Usb);
+  check("bad key", mv.detail, "key: a key is c, eb, f# and so on");
+  load("/n\nmidi\nR1C1: 60 eb4 fs4 bb-1 c#9 g9\n");
+  m.start(c, *c.find("n"));
+  check("note names", std::to_string(m.pad().notes[0][1]) + " " + std::to_string(m.pad().notes[0][2]) + " " +
+        std::to_string(m.pad().notes[0][3]) + " " + std::to_string(m.pad().notes[0][4]) + " " + std::to_string(m.pad().notes[0][5]), "63 66 10 121 127");
 
   printf("shell: %s\n", failed ? "FAILED" : "all passed");
   return failed ? 1 : 0;

@@ -234,6 +234,15 @@ int main(int argc, char **argv) {
       trainer::drawText(w, frame);
       save(shot2, frame);
     }
+    const char MEDIA[6][24] = {"play", "louder", "mute", "previous", "quieter", "next"};
+    trainer::drawKeys("iPhone", "Media", "", MEDIA, true, 1 << 1, k.layout, frame);
+    save("24-media", frame);
+    const char DRUMS[6][24] = {"crash", "open hat", "ride", "kick", "snare", "hat"};
+    trainer::drawKeys("MacBook", "MIDI ch 10", "", DRUMS, false, 1 << 3, k.layout, frame);
+    save("25-drums", frame);
+    const char CHORDS[6][24] = {"c4 e4 g4", "f4 a4 c5", "g4 b4 d5 f5", "a3 c4 e4", "c2", "eb4"};
+    trainer::drawKeys("MacBook", "connecting...", "Mac: Audio MIDI Setup, Bluetooth", CHORDS, false, 0, k.layout, frame);
+    save("26-chords", frame);
     uint8_t last = 0;
     for (uint16_t mv = 2800; mv < 4400; mv++) {
       const uint8_t now = battery::percent(mv);

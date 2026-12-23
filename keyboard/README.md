@@ -167,6 +167,8 @@ being keyed.
 | `trainer` | For practising: typing only shows on the screen, nothing is sent |
 | `keyboard` | USB keyboard; with `bt: name`, a Bluetooth one |
 | `morse` | Morse code chart: up and down turn its three pages, exit (R1C1) goes back to sleep |
+| `keyboard` with `layout: media` | Media keys: play/pause, louder, mute / previous, quieter, next |
+| `midi` | A MIDI controller over USB, or Bluetooth with `bt: name` |
 | `pair` | The Bluetooth devices in `config.md`: add and delete |
 | `config` | Shows `config.md` as it is: up and down scroll, exit (R1C1) goes back to sleep |
 | `battery` | How full the battery is; exit (R1C1) goes back to sleep |
@@ -212,6 +214,48 @@ bt: iphone
   the file stays as typed), and leaves USB for about a second while it does: macOS
   may say the disk wasn't ejected. Save open edits first.
 - Pairings are kept in the chip, not on the config disk. Code: `src/bt`.
+
+### Media keys and MIDI
+
+```
+/e
+keyboard
+layout: media
+bt: iPhone
+
+/dd
+midi
+bt: MacBook
+ch: 10
+velocity: 100
+R1C1: c4 e4 g4
+
+/dc
+midi
+bt: MacBook
+ch: 1
+play: chords
+key: c
+scale: major
+```
+
+- Media keys sit like the arrows: `⏎⏎` and `⏎` are louder and quieter, `·` and `–`
+  previous and next track, `·–` play/pause, `–·` mute. Held, they repeat.
+- `midi` plays the General MIDI drum kit on channel 10: crash, open hat, ride on
+  top; kick, snare, closed hat below. `R#C#: notes` changes a key: a number, or a
+  name (`c4` is 60, as Logic's C3; `eb4`, `f#4` or `fs4`), and several make a chord.
+  The screen shows drum names on channel 10, note names otherwise.
+- `play: chords` or `play: bass` plays the scale's degrees 1 to 6 from the bottom
+  left, along the bottom row then the top: in c major C, Dm, Em, F, G, Am. Chords
+  are triads from c4, bass single notes from c2. `key:` (c, eb, f# ...) and
+  `scale:` (major, minor) pick the scale; channel 1 unless `ch:` says.
+- Over USB it is always also a MIDI device called "Morse keyboard".
+- Over Bluetooth it is a device of its own, "Morse MacBook MIDI", so a computer
+  that knows the keyboard doesn't take it. A Mac connects to it in Audio MIDI
+  Setup → MIDI Studio → Bluetooth, an iPhone from inside the music app. Until
+  then the screen says what to connect to; "connected, not listening" means
+  connected but no MIDI app has it open.
+- Code: `src/midi/pad.*` reads the notes, `src/bt` has both profiles.
 
 ### Battery
 

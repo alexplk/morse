@@ -7,6 +7,7 @@
 #include "../battery/battery.h"
 #include "../config/config.h"
 #include "../engine/engine.h"
+#include "../midi/pad.h"
 #include "../trainer/trainer.h"
 #include "pairs.h"
 #include "reader.h"
@@ -21,13 +22,15 @@ enum class App : uint8_t {
   Pair,      // Bluetooth devices: add and delete (pairs.h)
   Battery,   // how full the battery is
   Config,    // the config file, to read
+  Midi,      // a MIDI controller, over USB or Bluetooth (midi/pad.h)
   Message,   // a command that can't run: says why, then back to sleep
 };
 
 static const uint8_t CHART_PAGES = 3;
 
 // How the keyboard is connected now.
-enum class Link : uint8_t { None, Usb, BtPairing, BtLooking, BtConnected };
+// BtConnected: for MIDI, also listening.
+enum class Link : uint8_t { None, Usb, BtPairing, BtLooking, BtConnected, BtNotListening };
 
 // Everything the screen shows.
 struct View {
@@ -37,6 +40,9 @@ struct View {
   pairs::View pairs;  // Pair
   battery::Reading battery;  // Battery
   reader::View config;  // Config
+  char keys[6][24];    // Keyboard with layout: media, Midi: what each key does
+  bool media;          // the keys are media keys
+  uint8_t held;        // Keyboard (media), Midi: bit i, key i is down
   char title[24];   // in place of the text: what has just started, or what is wrong
   char detail[48];
   char hint[32];
@@ -56,9 +62,13 @@ class Shell {
   // While asleep: a long pause, start the word over.
   void forget() { word_[0] = 0; }
   // Whether typing goes to the computer over USB.
-  bool typesToUsb() const { return app_ == App::Keyboard && !bluetooth_; }
+  bool typesToUsb() const { return (app_ == App::Keyboard || app_ == App::Midi) && !bluetooth_; }
   // The name of the Bluetooth keyboard to be, or nullptr.
-  const char *bluetooth() const { return app_ == App::Keyboard && bluetooth_ ? name_ : nullptr; }
+  const char *bluetooth() const { return (app_ == App::Keyboard || app_ == App::Midi) && bluetooth_ ? name_ : nullptr; }
+  // A keyboard of media keys (layout: media).
+  bool media() const { return app_ == App::Keyboard && media_; }
+  // The midi app's notes.
+  const midi::Pad &pad() const { return pad_; }
   // The chart: turn pages, round and round.
   void turnPage(int8_t by) { page_ = (uint8_t)((page_ + CHART_PAGES + by) % CHART_PAGES); }
   void fill(View &view, const trainer::View &trainer, Link link) const;
@@ -67,6 +77,9 @@ class Shell {
   App app_ = App::Asleep;
   bool bluetooth_ = false;
   bool fresh_ = false;  // just started, nothing typed yet
+  bool media_ = false;
+  midi::Pad pad_;
+  char problem_[40] = "";  // Message: what is wrong, or empty for an unknown command
   uint8_t page_ = 0;
   char word_[24] = "";
   char name_[24] = "";  // the Bluetooth device, or the unknown command

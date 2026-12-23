@@ -410,6 +410,36 @@ void drawText(const reader::View &v, uint16_t *frame) {
   commitGlyph(false, 164, y, 1.9f, v.first + reader::ROWS < v.total ? COMMIT : KEY);
 }
 
+// A speaker, facing right, centred a little left of x.
+static void speaker(float x, float y, Color c) {
+  static const float SHAPE[][2] = {{-9, -3.5f}, {-5, -3.5f}, {0, -8}, {0, 8}, {-5, 3.5f}, {-9, 3.5f}, {-9, -3.5f}};
+  outline(SHAPE, 7, x, y, 1.3f, c);
+}
+
+static void triangle(float x, float y, float w, Color c) {  // pointing right
+  stroke(x, y - w, x, y + w, 1.4f, c);
+  stroke(x, y - w, x + w * 1.4f, y, 1.4f, c);
+  stroke(x, y + w, x + w * 1.4f, y, 1.4f, c);
+}
+
+static void mediaGlyph(const char *what, float x, float y, Color c) {
+  if (!strcmp(what, "play")) {
+    triangle(x - 12, y, 7, c);
+    stroke(x + 6, y - 7, x + 6, y + 7, 1.6f, c);
+    stroke(x + 12, y - 7, x + 12, y + 7, 1.6f, c);
+  } else if (!strcmp(what, "next") || !strcmp(what, "previous")) {
+    const float d = what[0] == 'n' ? 1 : -1;
+    chevron(x - 7 * d, y, 6, (int)d, 0, 1.5f, c);
+    chevron(x + 1 * d, y, 6, (int)d, 0, 1.5f, c);
+    stroke(x + 9 * d, y - 7, x + 9 * d, y + 7, 1.5f, c);
+  } else {
+    speaker(x - 2, y, c);
+    if (!strcmp(what, "mute")) return cross(x + 9, y, 4, 1.3f, c);
+    stroke(x + 5, y, x + 13, y, 1.3f, c);
+    if (!strcmp(what, "louder")) stroke(x + 9, y - 4, x + 9, y + 4, 1.3f, c);
+  }
+}
+
 void drawBattery(const battery::Reading &r, uint16_t *frame) {
   const Color LOW_CHARGE{255, 107, 107};
   clear(frame);
@@ -425,6 +455,28 @@ void drawBattery(const battery::Reading &r, uint16_t *frame) {
   centred(known ? s : "USB power", 150, 30, WHITE);
   if (known) snprintf(s, sizeof(s), "%u.%02u V%s", r.millivolts / 1000, r.millivolts % 1000 / 10, r.usb ? ", USB is in" : "");
   centred(known ? s : "unplug to read the battery", 182, 14, MUTED);
+}
+
+void drawKeys(const char *title, const char *detail, const char *hint, const char (*keys)[24], bool media, uint8_t held,
+              const kb::Layout &layout, uint16_t *frame) {
+  clear(frame);
+  centred(title, detail[0] ? 66 : 80, 24, WHITE);
+  centred(detail, 94, 14, MUTED);
+  centred(hint, 120, 11, FAINT);
+  for (uint8_t k = 0; k < layout.keyCount && k < 6; k++) {
+    const kb::Key &key = layout.keys[k];
+    const bool down = (held >> k) & 1;
+    const float x = 20 + (key.col - 1) * 82, y = 134 + (key.row - 1) * 48;
+    roundRect(x, y, 76, 44, 9, down ? DOWN : KEY);
+    const Color c = down ? ON_DOWN : WHITE;
+    if (media) {
+      mediaGlyph(keys[k], x + 38, y + 22, c);
+      continue;
+    }
+    // Long labels (chords) shrink to fit.
+    const float cap = fminf(12, 12 * 68 / fmaxf(textWidth(keys[k], 12), 1));
+    text(keys[k], x + 38 - textWidth(keys[k], cap) / 2, y + 22 + cap / 2, cap, c);
+  }
 }
 
 void drawPairs(const pairs::View &v, const kb::Layout &layout, uint16_t *frame) {

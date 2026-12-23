@@ -27,6 +27,7 @@
 #include "src/disk/fat.h"
 #include "src/engine/engine.h"
 #include "src/engine/guard.h"
+#include "src/midi/pad.h"
 #include "src/layouts.h"
 #include "src/screen.h"
 #include "src/shell/pairs.h"
@@ -55,8 +56,18 @@ static reader::Reader configText;  // the config app
 
 // --- Keyboard ------------------------------------------------------------
 
-static const uint8_t HID_REPORT[] = {TUD_HID_REPORT_DESC_KEYBOARD()};
+enum : uint8_t { REPORT_KEYS = 1, REPORT_MEDIA = 2 };
+static const uint8_t HID_REPORT[] = {TUD_HID_REPORT_DESC_KEYBOARD(HID_REPORT_ID(REPORT_KEYS)),
+                                     TUD_HID_REPORT_DESC_CONSUMER(HID_REPORT_ID(REPORT_MEDIA))};
 static Adafruit_USBD_HID usbKeyboard;
+static Adafruit_USBD_MIDI usbMidi;
+
+// The media key held, and the one the other end last heard of.
+static uint16_t mediaWant = 0, mediaSent = 0;
+// R1C1 play, up louder, mute / previous, down quieter, next (HID consumer usages).
+static const uint16_t MEDIA_KEYS[6] = {HID_USAGE_CONSUMER_PLAY_PAUSE, HID_USAGE_CONSUMER_VOLUME_INCREMENT,
+                                       HID_USAGE_CONSUMER_MUTE, HID_USAGE_CONSUMER_SCAN_PREVIOUS,
+                                       HID_USAGE_CONSUMER_VOLUME_DECREMENT, HID_USAGE_CONSUMER_SCAN_NEXT};
 
 // Key presses waiting to be sent. Each is a press report, then a release report,
 // sent as the host takes them, so a burst (letter plus space) isn't dropped.
@@ -115,7 +126,37 @@ static bool sendKey(uint8_t modifier, uint8_t keycode) {
   if (apps.bluetooth()) return bt::send(modifier, keycode);
   if (!usbKeyboard.ready()) return false;
   uint8_t keys[6] = {keycode, 0, 0, 0, 0, 0};
-  return usbKeyboard.keyboardReport(0, modifier, keys);
+  return usbKeyboard.keyboardReport(REPORT_KEYS, modifier, keys);
+}
+
+static bool sendMedia(uint16_t usage) {
+  if (apps.bluetooth()) return bt::sendMedia(usage);
+  return usbKeyboard.ready() && usbKeyboard.sendReport16(REPORT_MEDIA, usage);
+}
+
+// --- MIDI ------------------------------------------------------------------------
+
+static void sendMidi(uint8_t status, uint8_t data1, uint8_t data2) {
+  if (apps.bluetooth()) return bt::sendMidi(status, data1, data2);
+  if (!TinyUSBDevice.mounted()) return;
+  const uint8_t packet[4] = {(uint8_t)(status >> 4), status, data1, data2};  // cable 0
+  usbMidi.writePacket(packet);
+}
+
+static bool sounding[midi::KEYS];
+
+static void playKey(uint8_t key, bool down) {
+  const midi::Pad &pad = apps.pad();
+  if (down == sounding[key]) return;
+  sounding[key] = down;
+  Serial.printf("%8lu  %s %s\n", (unsigned long)millis(), KEY_NAMES[key], down ? "note on" : "note off");
+  for (uint8_t i = 0; i < pad.count[key]; i++)
+    sendMidi((uint8_t)((down ? 0x90 : 0x80) | pad.channel), pad.notes[key][i], down ? pad.velocity : 0);
+}
+
+static void silence() {
+  if (apps.app() == shell::App::Midi)
+    for (uint8_t k = 0; k < midi::KEYS; k++) playKey(k, false);
 }
 
 static void serviceKeyboard() {
@@ -123,10 +164,15 @@ static void serviceKeyboard() {
   if (apps.bluetooth() ? bt::state() != bt::State::Connected : !TinyUSBDevice.mounted()) {
     queueLen = 0;
     keyDownSent = false;
+    mediaSent = mediaWant = 0;
     return;
   }
   if (keyDownSent) {
     if (sendKey(0, 0)) keyDownSent = false;
+    return;
+  }
+  if (mediaWant != mediaSent) {
+    if (sendMedia(mediaWant)) mediaSent = mediaWant;
     return;
   }
   if (queueLen == 0 || holdBack) return;
@@ -198,7 +244,9 @@ static shell::Link currentLink() {
   switch (bt::state()) {
     case bt::State::Pairing: return shell::Link::BtPairing;
     case bt::State::Looking: return shell::Link::BtLooking;
-    case bt::State::Connected: return shell::Link::BtConnected;
+    case bt::State::Connected:
+      if (apps.app() == shell::App::Midi && !bt::midiReady()) return shell::Link::BtNotListening;
+      return shell::Link::BtConnected;
     default: return shell::Link::None;
   }
 }
@@ -210,6 +258,7 @@ static const uint32_t BATTERY_MS = 2000;
 static void refresh() {
   static shell::View view;
   apps.fill(view, coach.view(), currentLink());
+  view.held = (uint8_t)keyGuard.held;
   if (view.app == shell::App::Pair) pairList.fill(view.pairs, currentConfig(), bt::isPaired);
   if (view.app == shell::App::Battery) view.battery = batteryNow;
   if (view.app == shell::App::Config) configText.fill(view.config, trainer::charWidth, trainer::ROW_WIDTH);
@@ -300,6 +349,9 @@ static void goToSleep() {
   kb::reset(state);
   coach.reset();
   noticeAt = 0;
+  silence();
+  mediaWant = 0;
+  serviceKeyboard();
   if (apps.bluetooth()) bt::stop();
   apps.sleep();
   refresh();
@@ -326,7 +378,9 @@ static void startApp(const config::Entry &entry) {
     readConfigText();
     configText.top();
   }
-  if (apps.bluetooth() && !bt::start(apps.bluetooth())) Serial.println("Bluetooth can't start");
+  memset(sounding, 0, sizeof(sounding));
+  const bt::Profile profile = apps.app() == shell::App::Midi ? bt::Profile::Midi : bt::Profile::Keyboard;
+  if (apps.bluetooth() && !bt::start(apps.bluetooth(), profile)) Serial.println("Bluetooth can't start");
   refresh();
 }
 
@@ -341,6 +395,8 @@ void setup() {
   usbKeyboard.setReportDescriptor(HID_REPORT, sizeof(HID_REPORT));
   usbKeyboard.setStringDescriptor("Morse keyboard");
   usbKeyboard.begin();
+  usbMidi.setStringDescriptor("Morse keyboard");
+  usbMidi.begin();
   const bool haveDisk = disk::begin(config::FILE_NAME, config::DEFAULT_TEXT);
   // USB was already up for serial before setup(): reconnect so the computer
   // sees the keyboard and the disk too.
@@ -413,6 +469,15 @@ static void readKey(uint8_t i, bool down) {
     return refresh();
   }
 
+  if (apps.media()) {
+    if (down) mediaWant = MEDIA_KEYS[i];
+    else if (mediaWant == MEDIA_KEYS[i]) mediaWant = 0;
+    return refresh();
+  }
+  if (apps.app() == shell::App::Midi) {
+    playKey(i, down);
+    return refresh();
+  }
   if (apps.app() == shell::App::Config) {
     if (!down) return;
     if (i == KEY_EXIT) return goToSleep();
@@ -501,7 +566,7 @@ void loop() {
 
   if (bt::poll()) {
     static const char *const NAMES[] = {"off", "pairing", "looking", "connected"};
-    Serial.printf("bluetooth: %s\n", NAMES[(int)bt::state()]);
+    Serial.printf("bluetooth: %s%s\n", NAMES[(int)bt::state()], bt::midiReady() ? ", MIDI listening" : "");
     if (bt::state() == bt::State::Connected) coach.reset();  // what was typed to nobody
     refresh();
   }

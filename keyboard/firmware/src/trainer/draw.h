@@ -28,6 +28,9 @@ void drawBattery(const battery::Reading &reading, uint16_t *frame);
 static const float ROW_WIDTH = 236;
 float charWidth(char c);
 void drawText(const reader::View &view, uint16_t *frame);
+// Media keys or a MIDI pad: a title, and the keys with what they do (media: drawn).
+void drawKeys(const char *title, const char *detail, const char *hint, const char (*keys)[24], bool media, uint8_t held,
+              const kb::Layout &layout, uint16_t *frame);
 // The pair app: the devices or a question, and what the keys do.
 void drawPairs(const pairs::View &view, const kb::Layout &layout, uint16_t *frame);
 

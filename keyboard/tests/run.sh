@@ -34,6 +34,6 @@ c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover 
 # Sleep, wake and apps.
 out="${TMPDIR:-/tmp}/keyboard-shell-test"
 c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover -I "$src" \
-  "$here/shell_test.cpp" "$src/shell/shell.cpp" "$src/shell/pairs.cpp" "$src/shell/reader.cpp" "$src/config/config.cpp" "$src/trainer/trainer.cpp" \
+  "$here/shell_test.cpp" "$src/shell/shell.cpp" "$src/shell/pairs.cpp" "$src/shell/reader.cpp" "$src/midi/pad.cpp" "$src/config/config.cpp" "$src/trainer/trainer.cpp" \
   "$src/engine/engine.cpp" "$src/layouts.cpp" -o "$out"
 "$out"

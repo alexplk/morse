@@ -23,6 +23,8 @@ static void copy(char *to, size_t size, const char *from) {
 void Shell::start(const config::Config &config, const config::Entry &entry) {
   const char *command = entry.command ? entry.command : "";
   bluetooth_ = false;
+  media_ = false;
+  problem_[0] = 0;
   fresh_ = true;
   page_ = 0;
   name_[0] = word_[0] = 0;
@@ -30,9 +32,15 @@ void Shell::start(const config::Config &config, const config::Entry &entry) {
     app_ = App::Trainer;
   } else if (same(command, "keyboard")) {
     app_ = App::Keyboard;
-    if (const char *device = config.param(entry, "bt")) {
-      bluetooth_ = true;
-      copy(name_, sizeof(name_), *device ? device : "keyboard");
+    const char *layout = config.param(entry, "layout");
+    media_ = layout && same(layout, "media");
+  } else if (same(command, "midi")) {
+    app_ = App::Midi;
+    const char *where = nullptr;
+    if (const char *wrong = midi::read(config, entry, pad_, where)) {
+      app_ = App::Message;
+      snprintf(problem_, sizeof(problem_), "%s: %s", where, wrong);
+      return;
     }
   } else if (same(command, "morse")) {
     app_ = App::Morse;
@@ -45,6 +53,12 @@ void Shell::start(const config::Config &config, const config::Entry &entry) {
   } else {
     app_ = App::Message;
     copy(name_, sizeof(name_), command);
+  }
+  if (app_ == App::Keyboard || app_ == App::Midi) {
+    if (const char *device = config.param(entry, "bt")) {
+      bluetooth_ = true;
+      copy(name_, sizeof(name_), *device ? device : "keyboard");
+    }
   }
 }
 
@@ -85,9 +99,41 @@ void Shell::fill(View &v, const trainer::View &trainer, Link link) const {
   v.trainer = trainer;
   v.page = page_;
   v.title[0] = v.detail[0] = v.hint[0] = 0;
+  v.media = media();
+  v.held = trainer.held;
   if (app_ == App::Message) {
-    copy(v.title, sizeof(v.title), "No such app");
-    copy(v.detail, sizeof(v.detail), name_);
+    copy(v.title, sizeof(v.title), problem_[0] ? "Mistake in config" : "No such app");
+    copy(v.detail, sizeof(v.detail), problem_[0] ? problem_ : name_);
+  } else if (media_ || app_ == App::Midi) {
+    static const char *const MEDIA[6] = {"play", "louder", "mute", "previous", "quieter", "next"};
+    char what[40] = "Media";
+    if (app_ == App::Midi) {
+      char kind[24];
+      midi::describe(pad_, kind, sizeof(kind));
+      snprintf(what, sizeof(what), "%s, ch %u", kind, pad_.channel + 1);
+    }
+    for (uint8_t k = 0; k < 6; k++) {
+      if (media_) copy(v.keys[k], sizeof(v.keys[k]), MEDIA[k]);
+      else midi::label(pad_, k, v.keys[k], sizeof(v.keys[k]));
+    }
+    copy(v.title, sizeof(v.title), bluetooth_ ? name_ : "USB-C");
+    switch (link) {
+      case Link::Usb:
+      case Link::BtConnected: copy(v.detail, sizeof(v.detail), what); break;
+      case Link::BtNotListening:
+        copy(v.detail, sizeof(v.detail), "connected, not listening");
+        copy(v.hint, sizeof(v.hint), "connect in the MIDI app");
+        break;
+      case Link::BtLooking:
+        copy(v.detail, sizeof(v.detail), "connecting...");
+        if (!media_) copy(v.hint, sizeof(v.hint), "Mac: Audio MIDI Setup, Bluetooth");
+        break;
+      case Link::BtPairing:
+        snprintf(v.detail, sizeof(v.detail), media_ ? "pair with \"Morse %s\"" : "connect to \"Morse %s MIDI\"", name_);
+        if (!media_) copy(v.hint, sizeof(v.hint), "Mac: Audio MIDI Setup, Bluetooth");
+        break;
+      default: copy(v.detail, sizeof(v.detail), bluetooth_ ? "Bluetooth is off" : "not connected");
+    }
   } else if (app_ == App::Trainer && fresh_) {
     copy(v.title, sizeof(v.title), "Trainer");
   } else if (app_ == App::Keyboard && !bluetooth_ && (fresh_ || link != Link::Usb)) {

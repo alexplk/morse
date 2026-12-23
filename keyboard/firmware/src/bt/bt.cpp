@@ -11,11 +11,13 @@ namespace bt {
 
 static BLEDis info;
 static BLEHidAdafruit hid;
+static BLEMidi midi;
+static Profile profile = Profile::Keyboard;
 
 static bool started = false;  // the radio software, once
 static bool wanted = false;
 static bool settled = false;  // advertising or connected as the current name
-static char name[24] = "";
+static char name[32] = "";  // what this keyboard is called and known by
 static State shown = State::Off;
 static volatile bool pairedNow = false;  // set by the Bluetooth task
 static volatile uint16_t pairedHandle = 0;
@@ -72,6 +74,7 @@ static bool begin() {
   info.setModel("Morse keyboard");
   info.begin();
   hid.begin();
+  midi.begin();
   Bluefruit.setAppearance(BLE_APPEARANCE_HID_KEYBOARD);
   InternalFS.begin();
   started = true;
@@ -88,14 +91,15 @@ static bool advertise() {
   addr.addr[5] |= 0xc0;  // marks a fixed random address
   if (!Bluefruit.setAddr(&addr)) return false;
 
-  char title[32];
+  char title[40];
   snprintf(title, sizeof(title), "Morse %s", name);
   Bluefruit.setName(title);
   Bluefruit.Advertising.clearData();
   Bluefruit.ScanResponse.clearData();
   Bluefruit.Advertising.addFlags(BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE);
-  Bluefruit.Advertising.addAppearance(BLE_APPEARANCE_HID_KEYBOARD);
-  Bluefruit.Advertising.addService(hid);
+  if (profile == Profile::Keyboard) Bluefruit.Advertising.addAppearance(BLE_APPEARANCE_HID_KEYBOARD);
+  if (profile == Profile::Midi) Bluefruit.Advertising.addService(midi);
+  else Bluefruit.Advertising.addService(hid);
   Bluefruit.ScanResponse.addName();
   Bluefruit.Advertising.setInterval(32, 244);  // 20 ms, then 152.5 ms
   Bluefruit.Advertising.setFastTimeout(30);
@@ -109,11 +113,12 @@ static void letGo() {
   pairedNow = false;
 }
 
-bool start(const char *newName) {
+bool start(const char *newName, Profile as) {
   if (!begin()) return false;
   letGo();
-  strncpy(name, newName, sizeof(name) - 1);
-  name[sizeof(name) - 1] = 0;
+  profile = as;
+  // MIDI is a device of its own, so a computer that knows the keyboard doesn't take it.
+  snprintf(name, sizeof(name), as == Profile::Midi ? "%s MIDI" : "%s", newName);
   paired = readPaired(name, pairedWith);
   wanted = true;
   return true;
@@ -131,7 +136,8 @@ static bool secured() {
 
 State state() {
   if (!wanted) return State::Off;
-  if (settled && secured()) return State::Connected;
+  // MIDI hosts often connect without pairing.
+  if (settled && (secured() || (profile == Profile::Midi && Bluefruit.connected()))) return State::Connected;
   return paired ? State::Looking : State::Pairing;
 }
 
@@ -152,9 +158,13 @@ bool poll() {
       }
     }
   }
+  // A MIDI app starts listening a little after connecting.
   const State now = state();
-  if (now == shown) return false;
+  const bool listening = midiReady();
+  static bool wasListening = false;
+  if (now == shown && listening == wasListening) return false;
   shown = now;
+  wasListening = listening;
   return true;
 }
 
@@ -162,6 +172,19 @@ bool send(uint8_t modifier, uint8_t keycode) {
   if (state() != State::Connected) return false;
   uint8_t keys[6] = {keycode, 0, 0, 0, 0, 0};
   return hid.keyboardReport(Bluefruit.connHandle(), modifier, keys);
+}
+
+bool sendMedia(uint16_t usage) {
+  if (state() != State::Connected) return false;
+  return usage ? hid.consumerKeyPress(Bluefruit.connHandle(), usage) : hid.consumerKeyRelease(Bluefruit.connHandle());
+}
+
+bool midiReady() { return state() == State::Connected && midi.notifyEnabled(); }
+
+void sendMidi(uint8_t status, uint8_t data1, uint8_t data2) {
+  if (!midiReady()) return;
+  uint8_t message[3] = {status, data1, data2};
+  midi.send(message, sizeof(message));
 }
 
 void forget() {

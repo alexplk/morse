@@ -152,7 +152,11 @@ static void draw(const shell::View &v) {
     case shell::App::Pair: return trainer::drawPairs(v.pairs, *layout, frame);
     case shell::App::Battery: return trainer::drawBattery(v.battery, frame);
     case shell::App::Config: return trainer::drawText(v.config, frame);
+    case shell::App::Midi: return trainer::drawKeys(v.title, v.detail, v.hint, v.keys, v.media, v.held, *layout, frame);
     case shell::App::Message: return trainer::drawMessage(v.title, v.detail, frame);
+    case shell::App::Keyboard:
+      if (v.media) return trainer::drawKeys(v.title, v.detail, v.hint, v.keys, v.media, v.held, *layout, frame);
+      return trainer::draw(v.trainer, *layout, frame, v.title, v.detail, v.hint);
     default: return trainer::draw(v.trainer, *layout, frame, v.title, v.detail, v.hint);
   }
 }
